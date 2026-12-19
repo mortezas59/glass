@@ -1,0 +1,44 @@
+<resources>
+    <string name="app_name">شیشه مایع</string>
+    <string name="app_subtitle">ویجت‌های فارسی و شمسی برای One UI و Smart Launcher</string>
+    <string name="service_media_label">دسترسی موزیک ویجت شیشه مایع</string>
+
+    <string name="widget_label_clock_weather">ساعت و آب‌وهوا (شیشه مایع)</string>
+    <string name="widget_label_calendar">تقویم شمسی (شیشه مایع)</string>
+    <string name="widget_label_music">موزیک پلیر (شیشه مایع)</string>
+    <string name="widget_label_alarm">آلارم (شیشه مایع)</string>
+    <string name="widget_label_device_care">مراقبت از گوشی (شیشه مایع)</string>
+    <string name="widget_label_search">سرچ گوگل (شیشه مایع)</string>
+
+    <string name="widget_clock_date_placeholder">شنبه ۲۸ آذر</string>
+    <string name="widget_city_default">تهران</string>
+    <string name="widget_weather_desc_default">آسمان صاف</string>
+    <string name="widget_calendar_empty">رویدادی برای ۷ روز آینده ثبت نشده</string>
+    <string name="widget_calendar_no_perm">دسترسی تقویم را از برنامه فعال کنید</string>
+    <string name="widget_music_idle_title">در انتظار پخش موزیک</string>
+    <string name="widget_music_idle_artist">دسترسی اعلان را فعال کنید</string>
+    <string name="widget_alarm_next">آلارم بعدی</string>
+    <string name="widget_alarm_off">خاموش</string>
+    <string name="widget_alarm_none">آلارمی فعال نیست</string>
+    <string name="widget_care_battery">باتری</string>
+    <string name="widget_care_ram">رم آزاد</string>
+    <string name="widget_care_storage">حافظه آزاد</string>
+    <string name="widget_search_hint">جستجو در گوگل…</string>
+
+    <string name="cd_glass_bg">پس‌زمینه شیشه مایع</string>
+    <string name="cd_weather_icon">آیکون وضعیت آب‌وهوا</string>
+    <string name="cd_calendar_icon">آیکون تقویم</string>
+    <string name="cd_album_art">تصویر آلبوم</string>
+    <string name="cd_prev_track">آهنگ قبلی</string>
+    <string name="cd_play_pause">پخش یا توقف</string>
+    <string name="cd_next_track">آهنگ بعدی</string>
+    <string name="cd_alarm_icon">آیکون آلارم</string>
+    <string name="cd_battery_icon">آیکون باتری</string>
+    <string name="cd_ram_icon">آیکون رم</string>
+    <string name="cd_storage_icon">آیکون حافظه</string>
+    <string name="cd_search_icon">آیکون جستجو</string>
+    <string name="cd_mic_icon">جستجوی صوتی</string>
+    <string name="cd_wallpaper_preview">پیش‌نمایش پس‌زمینه</string>
+    <string name="cd_refresh">به‌روزرسانی</string>
+    <string name="cd_add_widget">افزودن به صفحه اصلی</string>
+</resources>

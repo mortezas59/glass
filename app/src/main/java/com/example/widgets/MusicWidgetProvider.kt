@@ -1,0 +1,128 @@
+package com.example.widgets
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
+import android.media.session.PlaybackState
+import android.os.Bundle
+import android.widget.RemoteViews
+import com.example.R
+import com.example.core.LiquidGlassRenderer
+import com.example.core.PrefsManager
+import com.example.core.WidgetUpdateHelper
+import com.example.service.MediaNotificationService
+
+class MusicWidgetProvider : AppWidgetProvider() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        val controller = MediaNotificationService.getActiveController(context)
+        when (intent.action) {
+            ACTION_PREV -> controller?.transportControls?.skipToPrevious()
+            ACTION_NEXT -> controller?.transportControls?.skipToNext()
+            ACTION_PLAY_PAUSE -> {
+                if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                    controller.transportControls.pause()
+                } else {
+                    controller?.transportControls?.play()
+                }
+            }
+        }
+        if (intent.action == ACTION_PREV || intent.action == ACTION_NEXT || intent.action == ACTION_PLAY_PAUSE) {
+            MediaNotificationService.notifyMusicWidget(context)
+        }
+    }
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        ids.forEach { updateWidget(context, manager, it) }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        id: Int,
+        newOptions: Bundle
+    ) {
+        updateWidget(context, manager, id)
+    }
+
+    companion object {
+        const val ACTION_PREV = "com.example.ACTION_MUSIC_PREV"
+        const val ACTION_PLAY_PAUSE = "com.example.ACTION_MUSIC_PLAY_PAUSE"
+        const val ACTION_NEXT = "com.example.ACTION_MUSIC_NEXT"
+
+        fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+            val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 320, 140)
+            val prefs = PrefsManager(context)
+            val bg = LiquidGlassRenderer.renderWidgetBackground(
+                context = context,
+                widthDp = wDp,
+                heightDp = hDp,
+                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_MUSIC, 2)
+            )
+            val state = MediaNotificationService.getMusicState(context)
+
+            val views = RemoteViews(context.packageName, R.layout.widget_music).apply {
+                setImageViewBitmap(R.id.iv_glass_bg, bg)
+                setTextViewText(R.id.tv_song_title, state.title)
+                setTextViewText(R.id.tv_song_artist, state.artist)
+                setImageViewResource(
+                    R.id.btn_play_pause,
+                    if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+                )
+
+                val art = state.albumArt?.let { roundCorners(it, 160, 28f) }
+                if (art != null) {
+                    setImageViewBitmap(R.id.iv_album_art, art)
+                } else {
+                    setImageViewResource(R.id.iv_album_art, R.drawable.ic_music_note)
+                }
+
+                setOnClickPendingIntent(R.id.btn_prev, broadcastIntent(context, ACTION_PREV, 31))
+                setOnClickPendingIntent(R.id.btn_play_pause, broadcastIntent(context, ACTION_PLAY_PAUSE, 32))
+                setOnClickPendingIntent(R.id.btn_next, broadcastIntent(context, ACTION_NEXT, 33))
+
+                val launchIntent = state.packageName?.let {
+                    context.packageManager.getLaunchIntentForPackage(it)
+                } ?: Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
+                launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                setOnClickPendingIntent(
+                    R.id.iv_album_art,
+                    PendingIntent.getActivity(context, 34, launchIntent, PendingIntent.FLAG_IMMUTABLE)
+                )
+            }
+            manager.updateAppWidget(widgetId, views)
+        }
+
+        private fun broadcastIntent(context: Context, actionStr: String, reqCode: Int): PendingIntent {
+            val i = Intent(context, MusicWidgetProvider::class.java).apply { action = actionStr }
+            return PendingIntent.getBroadcast(
+                context,
+                reqCode,
+                i,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        private fun roundCorners(src: Bitmap, size: Int, radius: Float): Bitmap {
+            val scaled = Bitmap.createScaledBitmap(src, size, size, true)
+            val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(output)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(scaled, 0f, 0f, paint)
+            scaled.recycle()
+            return output
+        }
+    }
+}

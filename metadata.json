@@ -1,0 +1,6 @@
+{
+  "name": "شیشه مایع",
+  "description": "ویجت‌های شیشه مایع فارسی و شمسی با افکت شکست نور AGSL، ساعت، آب‌وهوا، تقویم، موزیک، آلارم، مراقبت از گوشی و جستجوی گوگل سازگار با Smart Launcher و One UI",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
