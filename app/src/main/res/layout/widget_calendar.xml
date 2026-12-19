@@ -63,6 +63,7 @@
             </LinearLayout>
 
             <ImageView
+                android:id="@+id/iv_calendar_icon"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:contentDescription="@string/cd_calendar_icon"

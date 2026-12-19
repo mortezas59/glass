@@ -4,10 +4,10 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.widget.RemoteViews
 import com.example.R
+import com.example.core.AppLaunchHelper
 import com.example.core.DeviceMetricsReader
 import com.example.core.LiquidGlassRenderer
 import com.example.core.PersianUtils
@@ -33,11 +33,13 @@ class CalendarWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 320, 150)
             val prefs = PrefsManager(context)
+            val style = prefs.getGlassStyle()
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
-                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_CALENDAR, 1)
+                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_CALENDAR, 1),
+                styleOverride = style
             )
             val jalali = PersianUtils.gregorianToJalali()
             val hasPerm = DeviceMetricsReader.hasCalendarPermission(context)
@@ -58,13 +60,23 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.tv_event_1, firstLine)
                 setTextViewText(R.id.tv_event_2, secondLine)
 
-                val calIntent = Intent(Intent.ACTION_MAIN).apply {
-                    addCategory(Intent.CATEGORY_APP_CALENDAR)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
+                setTextColor(R.id.tv_day_num, style.textIconColor)
+                setTextColor(R.id.tv_weekday, style.textIconColor)
+                setTextColor(R.id.tv_month_year, style.textIconColor)
+                setTextColor(R.id.tv_event_1, style.textIconColor)
+                setTextColor(R.id.tv_event_2, style.textIconColor)
+                setInt(R.id.iv_calendar_icon, "setColorFilter", style.accentColor)
+
+                // باز کردن بادصبا به صورت پیش‌فرض (یا برنامه انتخابی کاربر)
+                val calIntent = AppLaunchHelper.resolveIntent(context, PrefsManager.TAP_CALENDAR)
                 setOnClickPendingIntent(
                     R.id.widget_root,
-                    PendingIntent.getActivity(context, 20, calIntent, PendingIntent.FLAG_IMMUTABLE)
+                    PendingIntent.getActivity(
+                        context,
+                        20,
+                        calIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
                 )
             }
             manager.updateAppWidget(widgetId, views)

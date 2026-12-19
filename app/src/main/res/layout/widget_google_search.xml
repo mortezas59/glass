@@ -22,12 +22,14 @@
         android:paddingEnd="8dp">
 
         <ImageView
+            android:id="@+id/iv_search_icon"
             android:layout_width="22dp"
             android:layout_height="22dp"
             android:contentDescription="@string/cd_search_icon"
             android:src="@drawable/ic_search" />
 
         <TextView
+            android:id="@+id/tv_search_hint"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"

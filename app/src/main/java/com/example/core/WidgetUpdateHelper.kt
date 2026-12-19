@@ -9,6 +9,7 @@ import com.example.widgets.AlarmWidgetProvider
 import com.example.widgets.CalendarWidgetProvider
 import com.example.widgets.ClockWeatherWidgetProvider
 import com.example.widgets.DeviceCareWidgetProvider
+import com.example.widgets.GlassFrameWidgetProvider
 import com.example.widgets.GoogleSearchWidgetProvider
 import com.example.widgets.MusicWidgetProvider
 
@@ -21,7 +22,8 @@ object WidgetUpdateHelper {
             MusicWidgetProvider::class.java,
             AlarmWidgetProvider::class.java,
             DeviceCareWidgetProvider::class.java,
-            GoogleSearchWidgetProvider::class.java
+            GoogleSearchWidgetProvider::class.java,
+            GlassFrameWidgetProvider::class.java
         )
         val manager = AppWidgetManager.getInstance(context)
         for (cls in providers) {

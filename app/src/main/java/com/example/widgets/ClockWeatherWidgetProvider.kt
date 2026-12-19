@@ -6,9 +6,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.provider.AlarmClock
 import android.widget.RemoteViews
 import com.example.R
+import com.example.core.AppLaunchHelper
 import com.example.core.LiquidGlassRenderer
 import com.example.core.PersianUtils
 import com.example.core.PrefsManager
@@ -54,11 +54,13 @@ class ClockWeatherWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 320, 150)
             val prefs = PrefsManager(context)
+            val style = prefs.getGlassStyle()
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
-                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_CLOCK_WEATHER, 0)
+                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_CLOCK_WEATHER, 0),
+                styleOverride = style
             )
             val jalali = PersianUtils.gregorianToJalali()
 
@@ -77,26 +79,46 @@ class ClockWeatherWidgetProvider : AppWidgetProvider() {
                 )
                 setImageViewResource(R.id.iv_weather_icon, getWeatherIcon(prefs.weatherCode, prefs.isDay))
 
-                val clockIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
+                // اعمال رنگ سفارشی کاربر
+                setTextColor(R.id.tc_clock_time, style.textIconColor)
+                setTextColor(R.id.tv_jalali_date, style.textIconColor)
+                setTextColor(R.id.tv_city, style.textIconColor)
+                setTextColor(R.id.tv_temp, style.textIconColor)
+                setTextColor(R.id.tv_weather_desc, style.textIconColor)
+                setTextColor(R.id.tv_hi_lo, style.textIconColor)
+
+                val clockIntent = AppLaunchHelper.resolveIntent(context, PrefsManager.TAP_CLOCK)
                 setOnClickPendingIntent(
                     R.id.clock_section,
-                    PendingIntent.getActivity(context, 10, clockIntent, PendingIntent.FLAG_IMMUTABLE)
+                    PendingIntent.getActivity(
+                        context,
+                        10,
+                        clockIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
                 )
 
-                val refreshIntent = Intent(context, ClockWeatherWidgetProvider::class.java).apply {
-                    action = ACTION_REFRESH_WEATHER
-                }
-                setOnClickPendingIntent(
-                    R.id.weather_section,
+                val weatherCustomPkg = prefs.getTapAppPackage(PrefsManager.TAP_WEATHER)
+                val weatherPending = if (!weatherCustomPkg.isNullOrBlank()) {
+                    val wIntent = AppLaunchHelper.resolveIntent(context, PrefsManager.TAP_WEATHER)
+                    PendingIntent.getActivity(
+                        context,
+                        11,
+                        wIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                } else {
+                    val refreshIntent = Intent(context, ClockWeatherWidgetProvider::class.java).apply {
+                        action = ACTION_REFRESH_WEATHER
+                    }
                     PendingIntent.getBroadcast(
                         context,
                         11,
                         refreshIntent,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
-                )
+                }
+                setOnClickPendingIntent(R.id.weather_section, weatherPending)
             }
             manager.updateAppWidget(widgetId, views)
         }

@@ -15,6 +15,7 @@ import android.media.session.PlaybackState
 import android.os.Bundle
 import android.widget.RemoteViews
 import com.example.R
+import com.example.core.AppLaunchHelper
 import com.example.core.LiquidGlassRenderer
 import com.example.core.PrefsManager
 import com.example.core.WidgetUpdateHelper
@@ -62,11 +63,13 @@ class MusicWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 320, 140)
             val prefs = PrefsManager(context)
+            val style = prefs.getGlassStyle()
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
-                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_MUSIC, 2)
+                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_MUSIC, 2),
+                styleOverride = style
             )
             val state = MediaNotificationService.getMusicState(context)
 
@@ -79,24 +82,37 @@ class MusicWidgetProvider : AppWidgetProvider() {
                     if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
                 )
 
+                setTextColor(R.id.tv_song_title, style.textIconColor)
+                setTextColor(R.id.tv_song_artist, style.textIconColor)
+                setInt(R.id.btn_prev, "setColorFilter", style.cardTextIconColor)
+                setInt(R.id.btn_play_pause, "setColorFilter", style.accentColor)
+                setInt(R.id.btn_next, "setColorFilter", style.cardTextIconColor)
+
                 val art = state.albumArt?.let { roundCorners(it, 160, 28f) }
                 if (art != null) {
                     setImageViewBitmap(R.id.iv_album_art, art)
                 } else {
                     setImageViewResource(R.id.iv_album_art, R.drawable.ic_music_note)
+                    setInt(R.id.iv_album_art, "setColorFilter", style.textIconColor)
                 }
 
                 setOnClickPendingIntent(R.id.btn_prev, broadcastIntent(context, ACTION_PREV, 31))
                 setOnClickPendingIntent(R.id.btn_play_pause, broadcastIntent(context, ACTION_PLAY_PAUSE, 32))
                 setOnClickPendingIntent(R.id.btn_next, broadcastIntent(context, ACTION_NEXT, 33))
 
-                val launchIntent = state.packageName?.let {
-                    context.packageManager.getLaunchIntentForPackage(it)
-                } ?: Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
-                launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                val launchIntent = AppLaunchHelper.resolveIntent(
+                    context = context,
+                    actionKey = PrefsManager.TAP_MUSIC,
+                    activeMusicPackage = state.packageName
+                )
                 setOnClickPendingIntent(
                     R.id.iv_album_art,
-                    PendingIntent.getActivity(context, 34, launchIntent, PendingIntent.FLAG_IMMUTABLE)
+                    PendingIntent.getActivity(
+                        context,
+                        34,
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
                 )
             }
             manager.updateAppWidget(widgetId, views)

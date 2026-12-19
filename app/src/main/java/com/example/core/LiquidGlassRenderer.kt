@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -29,7 +31,7 @@ import kotlin.math.roundToInt
 
 object LiquidGlassRenderer {
 
-    private val bitmapCache = object : LruCache<String, Bitmap>(20) {}
+    private val bitmapCache = object : LruCache<String, Bitmap>(24) {}
 
     fun clearCache() {
         bitmapCache.evictAll()
@@ -40,6 +42,14 @@ object LiquidGlassRenderer {
         uniform shader uBlurred;
         uniform float2 uSize;
         uniform float uRadius;
+        uniform float uBlurMix;
+        uniform float uVibrancy;
+        uniform float uEdgeStyle;
+        uniform float uRefraction;
+        uniform float uDepth;
+        uniform float uDispersion;
+        uniform float uEdgeLight;
+        uniform float4 uTint;
 
         float sdRoundBox(float2 p, float2 b, float r) {
             float2 q = abs(p) - b + float2(r);
@@ -55,9 +65,10 @@ object LiquidGlassRenderer {
             return len > 0.0001 ? n / len : float2(0.0);
         }
 
-        half3 boostVibrancy(half3 col, float amount) {
+        half3 adjustVibrancy(half3 col, float amount) {
             float luma = dot(float3(col), float3(0.299, 0.587, 0.114));
-            float3 sat = mix(float3(luma), float3(col), 1.0 + amount);
+            float satFactor = clamp(1.0 + amount, 0.0, 2.4);
+            float3 sat = mix(float3(luma), float3(col), satFactor);
             return half3(clamp(sat, 0.0, 1.0));
         }
 
@@ -72,54 +83,79 @@ object LiquidGlassRenderer {
             }
 
             float innerDist = max(-dist, 0.0);
-            float rimWidth = min(min(uSize.x, uSize.y) * 0.18, 44.0);
+            float maxDim = min(uSize.x, uSize.y) * 0.48;
+            float rimWidth = clamp(uDepth, 6.0, maxDim);
             float rimFactor = 1.0 - smoothstep(0.0, rimWidth, innerDist);
-            float lensCurve = pow(max(rimFactor, 0.0001), 2.1);
+
+            // شکل انحنای لبه بر اساس نوع شیشه:
+            // 0 = Lens, 1 = Prism, 2 = Soft, 3 = Flat
+            float lensCurve = 0.0;
+            if (uEdgeStyle < 0.5) {
+                lensCurve = pow(max(rimFactor, 0.0001), 2.0);
+            } else if (uEdgeStyle < 1.5) {
+                float stepped = smoothstep(0.0, 0.85, rimFactor);
+                lensCurve = pow(max(stepped, 0.0001), 1.35) * 1.25;
+            } else if (uEdgeStyle < 2.5) {
+                lensCurve = rimFactor * rimFactor * 0.65;
+            } else {
+                lensCurve = 0.0;
+            }
 
             float2 normal = calcNormal(p, halfSize - float2(2.0), uRadius);
 
-            // شکست نور لنز در حاشیه‌های شیشه
-            float refractStrength = min(uSize.x, uSize.y) * 0.11;
+            // شکست نور (Refraction)
             float2 samplePos = clamp(
-                fragCoord - normal * lensCurve * refractStrength,
+                fragCoord - normal * lensCurve * uRefraction,
                 float2(1.0),
                 uSize - float2(1.0)
             );
 
-            // پراکندگی بسیار ملایم نور (Chromatic Dispersion)
-            float disp = lensCurve * 2.2;
-            half4 blurCenter = uBlurred.eval(samplePos);
-            half rChan = uBlurred.eval(clamp(samplePos + normal * disp, float2(1.0), uSize - float2(1.0))).r;
-            half bChan = uBlurred.eval(clamp(samplePos - normal * disp, float2(1.0), uSize - float2(1.0))).b;
-            half3 blurredCol = half3(rChan, blurCenter.g, bChan);
+            // پراکندگی رنگی (Dispersion / Chromatic Aberration)
+            float dispStrength = uDispersion * (uEdgeStyle > 0.5 && uEdgeStyle < 1.5 ? 1.65 : 1.0);
+            float dispOffset = lensCurve * dispStrength;
 
-            half3 sharpCol = uSharp.eval(samplePos).rgb;
-            half3 glassBase = mix(blurredCol, sharpCol, half(lensCurve * 0.42));
+            half3 blurredSample;
+            half3 sharpSample;
+            if (dispOffset > 0.05) {
+                float2 rPos = clamp(samplePos + normal * dispOffset, float2(1.0), uSize - float2(1.0));
+                float2 bPos = clamp(samplePos - normal * dispOffset, float2(1.0), uSize - float2(1.0));
+                blurredSample = half3(uBlurred.eval(rPos).r, uBlurred.eval(samplePos).g, uBlurred.eval(bPos).b);
+                sharpSample = half3(uSharp.eval(rPos).r, uSharp.eval(samplePos).g, uSharp.eval(bPos).b);
+            } else {
+                blurredSample = uBlurred.eval(samplePos).rgb;
+                sharpSample = uSharp.eval(samplePos).rgb;
+            }
 
-            // افزایش شادابی رنگ پس‌زمینه (Vibrancy)
-            glassBase = boostVibrancy(glassBase, 0.52);
+            half3 baseCol = mix(sharpSample, blurredSample, half(clamp(uBlurMix, 0.0, 1.0)));
 
-            // لایه خوانایی ملایم برای متن سفید شیشه‌ای
-            glassBase = mix(glassBase, half3(0.05, 0.09, 0.18), half(0.18));
-            glassBase = mix(glassBase, half3(1.0), half(0.08));
+            // شادابی رنگ (Blur Vibrancy)
+            baseCol = adjustVibrancy(baseCol, uVibrancy);
+
+            // رنگ پس‌زمینه (Tint Color)
+            baseCol = mix(baseCol, half3(uTint.rgb), half(clamp(uTint.a, 0.0, 0.92)));
 
             // درخشش لبه (Edge Light) از بالا-چپ و بازتاب پایین-راست
-            float2 lightDir1 = normalize(float2(-0.7, -0.75));
-            float2 lightDir2 = normalize(float2(0.7, 0.75));
-            float spec1 = pow(max(dot(normal, lightDir1), 0.0001), 2.2);
-            float spec2 = pow(max(dot(normal, lightDir2), 0.0001), 3.0) * 0.58;
+            float2 lightDir1 = normalize(float2(-0.72, -0.72));
+            float2 lightDir2 = normalize(float2(0.72, 0.72));
+            float spec1 = pow(max(dot(normal, lightDir1), 0.0001), 2.1);
+            float spec2 = pow(max(dot(normal, lightDir2), 0.0001), 2.8) * 0.62;
 
-            float strokeBand = smoothstep(5.2, 0.0, innerDist);
-            float rimGlow = strokeBand * (0.28 + 0.72 * (spec1 + spec2));
+            float strokeWidth = uEdgeStyle < 1.5 ? 5.0 : 3.5;
+            float strokeBand = smoothstep(strokeWidth, 0.0, innerDist);
+            float rimGlow = strokeBand * (0.24 + 0.76 * (spec1 + spec2)) * uEdgeLight;
 
-            half3 rimColor = mix(half3(0.76, 0.93, 1.0), half3(1.0), half(spec1));
-            glassBase = mix(glassBase, rimColor, half(clamp(rimGlow * 0.84, 0.0, 0.90)));
+            half3 rimColor = mix(half3(0.82, 0.95, 1.0), half3(1.0), half(spec1));
+            baseCol = mix(baseCol, rimColor, half(clamp(rimGlow * 0.65, 0.0, 0.96)));
 
-            // عمق سایه داخلی زیر لبه
-            float innerShadow = smoothstep(rimWidth, 4.0, innerDist) * (1.0 - strokeBand) * 0.08;
-            glassBase *= half(1.0 - innerShadow);
+            // عمق سه‌بعدی ملایم نزدیک به لبه
+            float depthShade = smoothstep(rimWidth, 4.0, innerDist) * (1.0 - strokeBand) * (0.04 + clamp(uDepth / 200.0, 0.0, 1.0) * 0.06);
+            baseCol *= half(1.0 - depthShade);
 
-            return half4(glassBase * half(alpha), half(alpha));
+            // خط ظریف سفید بیرونی برای تفکیک از پس‌زمینه
+            float outerLine = smoothstep(2.2, 0.0, innerDist) * clamp(uEdgeLight * 0.35, 0.0, 0.7);
+            baseCol = mix(baseCol, half3(1.0), half(outerLine));
+
+            return half4(baseCol * half(alpha), half(alpha));
         }
     """
 
@@ -155,41 +191,97 @@ object LiquidGlassRenderer {
         widthDp: Int,
         heightDp: Int,
         zoneIndex: Int,
-        isPill: Boolean = false
+        isPill: Boolean = false,
+        styleOverride: GlassStyleConfig? = null,
+        useCache: Boolean = true
     ): Bitmap {
         val prefs = PrefsManager(context)
+        val style = styleOverride ?: prefs.getGlassStyle()
         val density = context.resources.displayMetrics.density
         var w = (widthDp * density).roundToInt().coerceAtLeast(120)
-        var h = (heightDp * density).roundToInt().coerceAtLeast(70)
+        var h = (heightDp * density).roundToInt().coerceAtLeast(60)
 
-        // محدود کردن سایز برای رعایت سقف Binder در RemoteViews
         val maxSide = 680f
         val scaleDown = min(1f, maxSide / max(w, h))
         w = (w * scaleDown).roundToInt().coerceAtLeast(96)
-        h = (h * scaleDown).roundToInt().coerceAtLeast(64)
+        h = (h * scaleDown).roundToInt().coerceAtLeast(56)
 
-        val cacheKey = "${prefs.wallpaperVersion}_${w}x${h}_z${zoneIndex}_p$isPill"
-        bitmapCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
+        val cacheKey = "${prefs.wallpaperVersion}_${w}x${h}_z${zoneIndex}_p${isPill}_${style.cacheSignature()}"
+        if (useCache) {
+            bitmapCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
+        }
 
         val cropped = loadAndCropWallpaper(context, w, h, zoneIndex)
-        val radius = if (isPill) (h * 0.48f) else (min(w, h) * 0.16f).coerceIn(22f, 52f)
+        val maxRadius = min(w, h) * 0.49f
+        val radius = if (isPill) {
+            maxRadius
+        } else {
+            (style.cornerRadiusDp * density * scaleDown).coerceIn(0f, maxRadius)
+        }
 
-        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val result = renderGlassBitmap(cropped, w, h, radius, style, density * scaleDown)
+        cropped.recycle()
+
+        if (useCache) {
+            bitmapCache.put(cacheKey, result)
+        }
+        return result
+    }
+
+    private fun renderGlassBitmap(
+        cropped: Bitmap,
+        w: Int,
+        h: Int,
+        radius: Float,
+        style: GlassStyleConfig,
+        scaledDensity: Float
+    ): Bitmap {
+        val blurPx = ((style.blurRadiusPercent / 100f) * 28f).coerceAtLeast(0.01f)
+        val blurMix = (style.blurRadiusPercent / 12f).coerceIn(0f, 1f)
+        val vibrancy = (style.vibrancyPercent / 100f).coerceIn(-1f, 1f)
+        val refractionPx = (style.refractionDp * scaledDensity * 1.45f).coerceIn(0f, 96f)
+        val depthPx = (style.depthDp * scaledDensity * 0.35f).coerceIn(6f, min(w, h) * 0.48f)
+        val dispersionPx = ((style.dispersionPercent / 100f) * 9.5f).coerceIn(0f, 12f)
+        val edgeLight = (style.edgeLightPercent / 100f).coerceIn(0f, 2f)
+
+        val tintA = Color.alpha(style.bgTintColor) / 255f
+        val tintR = Color.red(style.bgTintColor) / 255f
+        val tintG = Color.green(style.bgTintColor) / 255f
+        val tintB = Color.blue(style.bgTintColor) / 255f
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             try {
-                val blurredHalf = renderBlurPassApi33(cropped, w / 2, h / 2)
-                val out = renderShaderPassApi33(cropped, blurredHalf, w, h, radius)
+                val blurredHalf = if (blurPx > 0.4f) {
+                    renderBlurPassApi33(cropped, w / 2, h / 2, blurPx)
+                } else {
+                    Bitmap.createScaledBitmap(cropped, (w / 2).coerceAtLeast(32), (h / 2).coerceAtLeast(32), true)
+                }
+                val out = renderShaderPassApi33(
+                    sharp = cropped,
+                    blurredHalf = blurredHalf,
+                    w = w,
+                    h = h,
+                    radius = radius,
+                    blurMix = blurMix,
+                    vibrancy = vibrancy,
+                    edgeStyle = style.glassEdgeStyle.id.toFloat(),
+                    refractionPx = refractionPx,
+                    depthPx = depthPx,
+                    dispersionPx = dispersionPx,
+                    edgeLight = edgeLight,
+                    tintR = tintR,
+                    tintG = tintG,
+                    tintB = tintB,
+                    tintA = tintA
+                )
                 blurredHalf.recycle()
                 out
             } catch (_: Throwable) {
-                renderSoftwareGlassFallback(cropped, w, h, radius)
+                renderSoftwareGlassFallback(cropped, w, h, radius, style)
             }
         } else {
-            renderSoftwareGlassFallback(cropped, w, h, radius)
+            renderSoftwareGlassFallback(cropped, w, h, radius, style)
         }
-
-        cropped.recycle()
-        bitmapCache.put(cacheKey, result)
-        return result
     }
 
     private fun loadAndCropWallpaper(
@@ -205,8 +297,8 @@ object LiquidGlassRenderer {
 
         var cropW = srcW * 0.90f
         var cropH = cropW / targetRatio
-        if (cropH > srcH * 0.46f) {
-            cropH = srcH * 0.46f
+        if (cropH > srcH * 0.48f) {
+            cropH = srcH * 0.48f
             cropW = cropH * targetRatio
         }
         if (cropW > srcW) {
@@ -239,7 +331,12 @@ object LiquidGlassRenderer {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun renderBlurPassApi33(source: Bitmap, outW: Int, outH: Int): Bitmap {
+    private fun renderBlurPassApi33(
+        source: Bitmap,
+        outW: Int,
+        outH: Int,
+        blurRadius: Float
+    ): Bitmap {
         val w = outW.coerceAtLeast(32)
         val h = outH.coerceAtLeast(32)
         val imageReader = ImageReader.newInstance(
@@ -253,7 +350,7 @@ object LiquidGlassRenderer {
             renderer.setContentRoot(renderNode)
             renderNode.setPosition(0, 0, w, h)
             renderNode.setRenderEffect(
-                RenderEffect.createBlurEffect(14f, 14f, Shader.TileMode.CLAMP)
+                RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
             )
             val canvas = renderNode.beginRecording()
             canvas.drawBitmap(
@@ -286,7 +383,18 @@ object LiquidGlassRenderer {
         blurredHalf: Bitmap,
         w: Int,
         h: Int,
-        radius: Float
+        radius: Float,
+        blurMix: Float,
+        vibrancy: Float,
+        edgeStyle: Float,
+        refractionPx: Float,
+        depthPx: Float,
+        dispersionPx: Float,
+        edgeLight: Float,
+        tintR: Float,
+        tintG: Float,
+        tintB: Float,
+        tintA: Float
     ): Bitmap {
         val imageReader = ImageReader.newInstance(
             w, h, PixelFormat.RGBA_8888, 1,
@@ -310,6 +418,14 @@ object LiquidGlassRenderer {
                 setInputShader("uBlurred", blurShader)
                 setFloatUniform("uSize", w.toFloat(), h.toFloat())
                 setFloatUniform("uRadius", radius)
+                setFloatUniform("uBlurMix", blurMix)
+                setFloatUniform("uVibrancy", vibrancy)
+                setFloatUniform("uEdgeStyle", edgeStyle)
+                setFloatUniform("uRefraction", refractionPx)
+                setFloatUniform("uDepth", depthPx)
+                setFloatUniform("uDispersion", dispersionPx)
+                setFloatUniform("uEdgeLight", edgeLight)
+                setFloatUniform("uTint", tintR, tintG, tintB, tintA)
             }
 
             renderer.setSurface(imageReader.surface)
@@ -344,7 +460,8 @@ object LiquidGlassRenderer {
         sharp: Bitmap,
         w: Int,
         h: Int,
-        radius: Float
+        radius: Float,
+        glassStyle: GlassStyleConfig
     ): Bitmap {
         val output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
@@ -353,48 +470,55 @@ object LiquidGlassRenderer {
             addRoundRect(rect, radius, radius, Path.Direction.CW)
         }
 
-        // شبیه‌سازی تارشدگی نرم با کوچک و بزرگ کردن چندمرحله‌ای
-        val tiny = Bitmap.createScaledBitmap(sharp, (w / 10).coerceAtLeast(8), (h / 10).coerceAtLeast(8), true)
+        val downFactor = (1f + (glassStyle.blurRadiusPercent / 100f) * 14f).roundToInt().coerceIn(1, 16)
+        val tiny = Bitmap.createScaledBitmap(
+            sharp,
+            (w / downFactor).coerceAtLeast(8),
+            (h / downFactor).coerceAtLeast(8),
+            true
+        )
         val blurred = Bitmap.createScaledBitmap(tiny, w, h, true)
         tiny.recycle()
 
+        val colorMatrix = ColorMatrix().apply {
+            setSaturation((1f + glassStyle.vibrancyPercent / 100f).coerceIn(0f, 2.2f))
+        }
+        val bgPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(colorMatrix)
+        }
+
         canvas.save()
         canvas.clipPath(clipPath)
-        canvas.drawBitmap(blurred, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        canvas.drawBitmap(blurred, 0f, 0f, bgPaint)
         blurred.recycle()
 
-        // لایه خوانایی شیشه‌ای
-        val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, w.toFloat(), h.toFloat(),
-                intArrayOf(
-                    Color.argb(68, 224, 247, 255),
-                    Color.argb(46, 15, 23, 42),
-                    Color.argb(58, 125, 211, 252)
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
+        if (Color.alpha(glassStyle.bgTintColor) > 0) {
+            canvas.drawColor(glassStyle.bgTintColor)
         }
-        canvas.drawRect(rect, tintPaint)
         canvas.restore()
 
-        // حاشیه نورانی لبه (Edge Light)
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-            shader = LinearGradient(
-                0f, 0f, w.toFloat(), h.toFloat(),
-                intArrayOf(
-                    Color.argb(225, 255, 255, 255),
-                    Color.argb(70, 125, 211, 252),
-                    Color.argb(175, 224, 247, 255)
-                ),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
+        val edgeAlpha = ((glassStyle.edgeLightPercent / 200f) * 235f).roundToInt().coerceIn(0, 255)
+        if (edgeAlpha > 4 && glassStyle.glassEdgeStyle != GlassEdgeStyle.FLAT) {
+            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = when (glassStyle.glassEdgeStyle) {
+                    GlassEdgeStyle.PRISM -> 4f
+                    GlassEdgeStyle.LENS -> 3f
+                    else -> 2f
+                }
+                shader = LinearGradient(
+                    0f, 0f, w.toFloat(), h.toFloat(),
+                    intArrayOf(
+                        Color.argb(edgeAlpha, 255, 255, 255),
+                        Color.argb((edgeAlpha * 0.35f).toInt(), 125, 211, 252),
+                        Color.argb((edgeAlpha * 0.78f).toInt(), 224, 247, 250)
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRoundRect(rect, radius, radius, strokePaint)
         }
-        canvas.drawRoundRect(rect, radius, radius, strokePaint)
         return output
     }
 

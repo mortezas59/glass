@@ -1,14 +1,10 @@
 package com.example
 
 import android.Manifest
-import android.app.SearchManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
-import android.provider.AlarmClock
 import android.provider.Settings
-import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,14 +19,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
@@ -68,7 +65,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.core.AppLaunchHelper
+import com.example.core.PrefsManager
 import com.example.core.WidgetUpdateHelper
+import com.example.ui.GlassStudioSection
 import com.example.ui.GlassWidgetsShowcase
 import com.example.ui.MainViewModel
 import com.example.ui.SettingsSection
@@ -82,6 +82,7 @@ import com.example.widgets.AlarmWidgetProvider
 import com.example.widgets.CalendarWidgetProvider
 import com.example.widgets.ClockWeatherWidgetProvider
 import com.example.widgets.DeviceCareWidgetProvider
+import com.example.widgets.GlassFrameWidgetProvider
 import com.example.widgets.GoogleSearchWidgetProvider
 import com.example.widgets.MusicWidgetProvider
 import kotlinx.coroutines.launch
@@ -105,7 +106,7 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by vm.uiState.collectAsStateWithLifecycle()
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(1) } // باز شدن مستقیم روی استودیوی شیشه مایع
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -113,7 +114,6 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
         selectedTab = 0
     }
 
-    // هنگام بازگشت از تنظیمات دسترسی اعلان‌ها، وضعیت بلافاصله به‌روز می‌شود
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -177,19 +177,19 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
             WidgetKind.ALARM -> AlarmWidgetProvider::class.java
             WidgetKind.DEVICE_CARE -> DeviceCareWidgetProvider::class.java
             WidgetKind.SEARCH -> GoogleSearchWidgetProvider::class.java
+            WidgetKind.GLASS_FRAME -> GlassFrameWidgetProvider::class.java
         }
         val ok = WidgetUpdateHelper.requestPinWidget(context, cls)
         if (!ok) {
             scope.launch {
                 snackbarHostState.showSnackbar(
-                    "برای افزودن «${kind.titleFa}»، در صفحه اصلی یا Smart Launcher انگشت خود را نگه دارید و از بخش Widgets آن را انتخاب کنید."
+                    "برای افزودن «${kind.titleFa}»، در صفحه اصلی انگشتتان را نگه دارید و از بخش ویجت‌ها انتخابش کنید."
                 )
             }
         }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // پس‌زمینه تمام‌صفحه والپیپر (پیش‌فرض Aurora یا انتخاب‌شده از گالری)
         val wpBitmap = state.wallpaperBitmap
         if (wpBitmap != null && !wpBitmap.isRecycled) {
             Image(
@@ -207,7 +207,6 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
             )
         }
 
-        // هاله ظریف تاریک برای خوانایی بی‌نقص متن سفید
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -230,7 +229,11 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
                 Box(
                     modifier = Modifier
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .border(width = 0.75.dp, color = GlassBorder.copy(alpha = 0.45f), shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                        .border(
+                            width = 0.75.dp,
+                            color = GlassBorder.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                        )
                 ) {
                     NavigationBar(
                         containerColor = Color(0xBB0A1628),
@@ -261,7 +264,26 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
                             onClick = { selectedTab = 1 },
                             icon = {
                                 Icon(
-                                    imageVector = if (selectedTab == 1) Icons.Rounded.Tune else Icons.Outlined.Tune,
+                                    imageVector = if (selectedTab == 1) Icons.Rounded.AutoAwesome else Icons.Outlined.AutoAwesome,
+                                    contentDescription = "شخصی‌سازی"
+                                )
+                            },
+                            label = { Text("شخصی‌سازی") },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MidnightNavy,
+                                selectedTextColor = GlassCyan,
+                                indicatorColor = GlassCyan,
+                                unselectedIconColor = PearlWhite.copy(alpha = 0.7f),
+                                unselectedTextColor = PearlWhite.copy(alpha = 0.7f)
+                            ),
+                            modifier = Modifier.testTag("tab_studio")
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selectedTab == 2) Icons.Rounded.Tune else Icons.Outlined.Tune,
                                     contentDescription = "تنظیمات"
                                 )
                             },
@@ -288,8 +310,8 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
                         .fillMaxSize()
                         .widthIn(max = 600.dp)
                 ) {
-                    if (selectedTab == 0) {
-                        GlassWidgetsShowcase(
+                    when (selectedTab) {
+                        0 -> GlassWidgetsShowcase(
                             state = state,
                             onRefreshAll = vm::rebuildAllWidgets,
                             onPinWidget = ::pinWidget,
@@ -299,35 +321,48 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
                             },
                             onMediaAction = vm::sendMediaAction,
                             onOpenClock = {
-                                launchSafe(Intent(AlarmClock.ACTION_SHOW_ALARMS), "اپ ساعت پیدا نشد.")
+                                launchSafe(
+                                    AppLaunchHelper.resolveIntent(context, PrefsManager.TAP_CLOCK),
+                                    "اپ ساعت پیدا نشد."
+                                )
+                            },
+                            onOpenAlarm = {
+                                launchSafe(
+                                    AppLaunchHelper.resolveIntent(context, PrefsManager.TAP_ALARM),
+                                    "بخش آلارم پیدا نشد."
+                                )
                             },
                             onOpenCalendar = {
                                 launchSafe(
-                                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),
-                                    "اپ تقویم پیدا نشد."
+                                    AppLaunchHelper.resolveIntent(context, PrefsManager.TAP_CALENDAR),
+                                    "اپ بادصبا یا تقویم پیدا نشد."
                                 )
                             },
                             onOpenDeviceCare = {
-                                val intent = context.packageManager.getLaunchIntentForPackage("com.samsung.android.lool")
-                                    ?: Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
-                                launchSafe(intent, "بخش مراقبت از دستگاه در دسترس نیست.")
+                                launchSafe(
+                                    AppLaunchHelper.resolveIntent(context, PrefsManager.TAP_DEVICE_CARE),
+                                    "بخش مراقبت از دستگاه در دسترس نیست."
+                                )
                             },
                             onOpenSearch = { voice ->
-                                val intent = if (voice) {
-                                    Intent(RecognizerIntent.ACTION_WEB_SEARCH)
-                                } else {
-                                    val g = Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).apply {
-                                        setPackage("com.google.android.googlequicksearchbox")
-                                    }
-                                    if (g.resolveActivity(context.packageManager) != null) g
-                                    else Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"))
-                                }
-                                launchSafe(intent, "سرویس جستجو در دسترس نیست.")
+                                val key = if (voice) PrefsManager.TAP_VOICE else PrefsManager.TAP_SEARCH
+                                launchSafe(
+                                    AppLaunchHelper.resolveIntent(context, key),
+                                    "سرویس جستجو در دسترس نیست."
+                                )
                             },
                             contentPadding = innerPadding
                         )
-                    } else {
-                        SettingsSection(
+
+                        1 -> GlassStudioSection(
+                            state = state,
+                            onUpdateStyle = vm::updateGlassStyle,
+                            onApplyPreset = vm::applyPreset,
+                            onResetAll = vm::resetAllGlassStyle,
+                            contentPadding = innerPadding
+                        )
+
+                        else -> SettingsSection(
                             state = state,
                             onPickWallpaper = {
                                 photoPicker.launch(
@@ -357,6 +392,7 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
                                     "صفحه تنظیمات اعلان‌ها باز نشد."
                                 )
                             },
+                            onSetTapApp = vm::setTapActionApp,
                             onSetWidgetZone = vm::setWidgetZone,
                             onRebuildAll = vm::rebuildAllWidgets,
                             contentPadding = innerPadding

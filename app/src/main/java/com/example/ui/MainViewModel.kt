@@ -8,10 +8,14 @@ import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.AppLaunchHelper
 import com.example.core.CalendarEventSummary
 import com.example.core.DeviceCareStats
 import com.example.core.DeviceMetricsReader
+import com.example.core.GlassPreset
+import com.example.core.GlassStyleConfig
 import com.example.core.JalaliDate
+import com.example.core.LaunchableAppInfo
 import com.example.core.LiquidGlassRenderer
 import com.example.core.NextAlarmInfo
 import com.example.core.PersianUtils
@@ -22,6 +26,8 @@ import com.example.core.WidgetUpdateHelper
 import com.example.service.MediaNotificationService
 import com.example.service.MusicState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,14 +36,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileOutputStream
 
-enum class WidgetKind(val key: String, val titleFa: String, val defaultZone: Int, val cellSize: String) {
+enum class WidgetKind(
+    val key: String,
+    val titleFa: String,
+    val defaultZone: Int,
+    val cellSize: String
+) {
     CLOCK_WEATHER(PrefsManager.KEY_CLOCK_WEATHER, "ساعت و آب‌وهوا", 0, "۴×۲"),
     CALENDAR(PrefsManager.KEY_CALENDAR, "تقویم شمسی", 1, "۴×۲"),
     MUSIC(PrefsManager.KEY_MUSIC, "موزیک پلیر", 2, "۴×۲"),
     ALARM(PrefsManager.KEY_ALARM, "آلارم", 3, "۲×۲"),
     DEVICE_CARE(PrefsManager.KEY_DEVICE_CARE, "مراقبت از گوشی", 3, "۴×۱"),
-    SEARCH(PrefsManager.KEY_SEARCH, "سرچ گوگل", 4, "۴×۱")
+    SEARCH(PrefsManager.KEY_SEARCH, "سرچ گوگل", 4, "۴×۱"),
+    GLASS_FRAME(PrefsManager.KEY_GLASS_FRAME, "قاب شیشه‌ای آزاد", 2, "۴×۲")
 }
+
+data class TapActionSlot(
+    val actionKey: String,
+    val titleFa: String,
+    val subtitleFa: String
+)
 
 data class GlassAppUiState(
     val jalali: JalaliDate = PersianUtils.gregorianToJalali(),
@@ -58,7 +76,11 @@ data class GlassAppUiState(
     val hasMusicPermission: Boolean = false,
     val hasCustomWallpaper: Boolean = false,
     val isAgslSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+    val glassStyle: GlassStyleConfig = GlassStyleConfig.DEFAULT,
+    val studioPreviewBitmap: Bitmap? = null,
     val widgetZones: Map<WidgetKind, Int> = WidgetKind.entries.associateWith { it.defaultZone },
+    val tapAppLabels: Map<String, String> = emptyMap(),
+    val installedApps: List<LaunchableAppInfo> = emptyList(),
     val wallpaperBitmap: Bitmap? = null,
     val glassBitmaps: Map<WidgetKind, Bitmap> = emptyMap(),
     val cityQuery: String = "تهران",
@@ -71,16 +93,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     private val prefs = PrefsManager(appContext)
+    private var liveRenderJob: Job? = null
+    private var widgetBroadcastJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         GlassAppUiState(
             weather = prefs.getWeatherSnapshot(),
             cityQuery = prefs.cityName,
+            glassStyle = prefs.getGlassStyle(),
             hasCustomWallpaper = prefs.hasCustomWallpaper(),
             hasCalendarPermission = DeviceMetricsReader.hasCalendarPermission(appContext),
             hasMusicPermission = MediaNotificationService.isNotificationAccessEnabled(appContext),
             widgetZones = WidgetKind.entries.associateWith {
                 prefs.getWidgetZone(it.key, it.defaultZone)
+            },
+            tapAppLabels = TAP_SLOTS.associate { slot ->
+                slot.actionKey to AppLaunchHelper.defaultLabelForAction(appContext, slot.actionKey)
             }
         )
     )
@@ -88,6 +116,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshAll(fetchRemoteWeather = true)
+        loadInstalledAppsAsync()
+    }
+
+    private fun loadInstalledAppsAsync() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val apps = AppLaunchHelper.loadInstalledApps(appContext)
+            _uiState.update { it.copy(installedApps = apps) }
+        }
     }
 
     fun refreshPermissionsAndTelemetry() {
@@ -101,7 +137,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 events = if (hasCal) DeviceMetricsReader.readUpcomingEvents(appContext, 2) else emptyList(),
                 musicState = MediaNotificationService.getMusicState(appContext),
                 alarmInfo = DeviceMetricsReader.readNextAlarm(appContext),
-                deviceCare = DeviceMetricsReader.readDeviceCare(appContext)
+                deviceCare = DeviceMetricsReader.readDeviceCare(appContext),
+                tapAppLabels = TAP_SLOTS.associate { slot ->
+                    slot.actionKey to AppLaunchHelper.defaultLabelForAction(appContext, slot.actionKey)
+                }
             )
         }
     }
@@ -112,6 +151,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (fetchRemoteWeather) {
             fetchWeather()
         }
+    }
+
+    fun updateGlassStyle(transform: (GlassStyleConfig) -> GlassStyleConfig) {
+        val updated = transform(_uiState.value.glassStyle)
+        _uiState.update { it.copy(glassStyle = updated) }
+        prefs.saveGlassStyle(updated)
+
+        // رندر سریع پیش‌نمایش زنده در استودیو
+        liveRenderJob?.cancel()
+        liveRenderJob = viewModelScope.launch {
+            delay(18)
+            val preview = withContext(Dispatchers.Default) {
+                LiquidGlassRenderer.renderWidgetBackground(
+                    context = appContext,
+                    widthDp = 340,
+                    heightDp = 164,
+                    zoneIndex = 2,
+                    styleOverride = updated,
+                    useCache = false
+                )
+            }
+            _uiState.update { it.copy(studioPreviewBitmap = preview) }
+        }
+
+        // به‌روزرسانی بافرشده‌ی تمام ویجت‌های صفحه اصلی و کارت‌های پیش‌نمایش
+        widgetBroadcastJob?.cancel()
+        widgetBroadcastJob = viewModelScope.launch {
+            delay(240)
+            LiquidGlassRenderer.clearCache()
+            renderPreviewBitmaps(includeStudio = false)
+            WidgetUpdateHelper.updateAllWidgets(appContext)
+        }
+    }
+
+    fun applyPreset(preset: GlassPreset) {
+        updateGlassStyle { preset.config }
+        setStatus("طرح «${preset.labelFa}» اعمال شد.")
+    }
+
+    fun resetAllGlassStyle() {
+        updateGlassStyle { GlassStyleConfig.DEFAULT }
+        setStatus("همه تنظیمات شیشه به حالت پیش‌فرض بازگشت.")
+    }
+
+    fun setTapActionApp(actionKey: String, packageName: String?) {
+        prefs.setTapAppPackage(actionKey, packageName)
+        val label = AppLaunchHelper.defaultLabelForAction(appContext, actionKey)
+        _uiState.update { state ->
+            state.copy(
+                tapAppLabels = state.tapAppLabels.toMutableMap().apply { put(actionKey, label) },
+                statusMessage = "برنامه‌ی بازشونده روی «$label» تنظیم شد."
+            )
+        }
+        WidgetUpdateHelper.updateAllWidgets(appContext)
     }
 
     fun updateCityQuery(query: String) {
@@ -258,7 +351,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     hasCustomWallpaper = false,
-                    statusMessage = "والپیپر پیش‌فرض شیشه مایع بازگردانی شد."
+                    statusMessage = "والپیپر پیش‌فرض بازگردانی شد."
                 )
             }
             renderPreviewBitmaps()
@@ -276,7 +369,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         LiquidGlassRenderer.clearCache()
         WidgetUpdateHelper.updateAllWidgets(appContext)
-        renderPreviewBitmaps()
+        renderPreviewBitmaps(includeStudio = false)
     }
 
     fun rebuildAllWidgets() {
@@ -285,7 +378,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         renderPreviewBitmaps()
         fetchWeather()
         WidgetUpdateHelper.updateAllWidgets(appContext)
-        setStatus("همه ۶ ویجت با افکت تازه به‌روزرسانی شدند.")
+        setStatus("همه ویجت‌ها با افکت تازه بازسازی شدند.")
     }
 
     fun sendMediaAction(action: String) {
@@ -306,7 +399,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            kotlinx.coroutines.delay(250)
+            delay(250)
             refreshPermissionsAndTelemetry()
             MediaNotificationService.notifyMusicWidget(appContext)
         }
@@ -320,38 +413,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(statusMessage = msg) }
     }
 
-    private fun renderPreviewBitmaps() {
+    private fun renderPreviewBitmaps(includeStudio: Boolean = true) {
         viewModelScope.launch {
             _uiState.update { it.copy(isRenderingGlass = true) }
             val result = withContext(Dispatchers.Default) {
                 val wp = LiquidGlassRenderer.loadWallpaperPreview(appContext, 900)
                 val zones = _uiState.value.widgetZones
+                val style = _uiState.value.glassStyle
                 val rendered = mapOf(
                     WidgetKind.CLOCK_WEATHER to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 148, zones[WidgetKind.CLOCK_WEATHER] ?: 0
+                        appContext, 320, 148, zones[WidgetKind.CLOCK_WEATHER] ?: 0, styleOverride = style
                     ),
                     WidgetKind.CALENDAR to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 134, zones[WidgetKind.CALENDAR] ?: 1
+                        appContext, 320, 134, zones[WidgetKind.CALENDAR] ?: 1, styleOverride = style
                     ),
                     WidgetKind.MUSIC to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 128, zones[WidgetKind.MUSIC] ?: 2
+                        appContext, 320, 128, zones[WidgetKind.MUSIC] ?: 2, styleOverride = style
                     ),
                     WidgetKind.ALARM to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 160, 118, zones[WidgetKind.ALARM] ?: 3
+                        appContext, 160, 118, zones[WidgetKind.ALARM] ?: 3, styleOverride = style
                     ),
                     WidgetKind.DEVICE_CARE to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 96, zones[WidgetKind.DEVICE_CARE] ?: 3
+                        appContext, 320, 96, zones[WidgetKind.DEVICE_CARE] ?: 3, styleOverride = style
                     ),
                     WidgetKind.SEARCH to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 62, zones[WidgetKind.SEARCH] ?: 4, isPill = true
+                        appContext, 320, 62, zones[WidgetKind.SEARCH] ?: 4, isPill = true, styleOverride = style
+                    ),
+                    WidgetKind.GLASS_FRAME to LiquidGlassRenderer.renderWidgetBackground(
+                        appContext, 320, 110, zones[WidgetKind.GLASS_FRAME] ?: 2, styleOverride = style
                     )
                 )
-                wp to rendered
+                val studio = if (includeStudio) {
+                    LiquidGlassRenderer.renderWidgetBackground(
+                        appContext, 340, 164, 2, styleOverride = style, useCache = false
+                    )
+                } else {
+                    _uiState.value.studioPreviewBitmap
+                }
+                Triple(wp, rendered, studio)
             }
             _uiState.update {
                 it.copy(
                     wallpaperBitmap = result.first,
                     glassBitmaps = result.second,
+                    studioPreviewBitmap = result.third,
                     isRenderingGlass = false
                 )
             }
@@ -360,6 +465,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         val ZONE_LABELS = listOf("بالا", "بالا-وسط", "وسط", "پایین-وسط", "پایین")
+
+        val TAP_SLOTS = listOf(
+            TapActionSlot(PrefsManager.TAP_CLOCK, "ویجت ساعت", "پیش‌فرض: ساعت گوشی"),
+            TapActionSlot(PrefsManager.TAP_ALARM, "ویجت آلارم", "پیش‌فرض: آلارم گوشی"),
+            TapActionSlot(PrefsManager.TAP_CALENDAR, "ویجت تقویم", "پیش‌فرض: بادصبا"),
+            TapActionSlot(PrefsManager.TAP_WEATHER, "بخش آب‌وهوا", "پیش‌فرض: به‌روزرسانی دما"),
+            TapActionSlot(PrefsManager.TAP_MUSIC, "ویجت موزیک", "پیش‌فرض: پخش‌کننده‌ی فعال"),
+            TapActionSlot(PrefsManager.TAP_DEVICE_CARE, "مراقبت از گوشی", "پیش‌فرض: مراقبت سامسونگ"),
+            TapActionSlot(PrefsManager.TAP_SEARCH, "سرچ گوگل", "پیش‌فرض: جستجوی گوگل")
+        )
 
         fun zoneLabel(index: Int): String = ZONE_LABELS.getOrElse(index) { "وسط" }
     }

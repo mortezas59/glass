@@ -86,6 +86,60 @@ class PrefsManager(private val context: Context) {
         prefs.edit().putInt("zone_$widgetKey", zone.coerceIn(0, 4)).apply()
     }
 
+    fun getTapAppPackage(actionKey: String): String? =
+        prefs.getString("tap_pkg_$actionKey", null)?.takeIf { it.isNotBlank() }
+
+    fun setTapAppPackage(actionKey: String, packageName: String?) {
+        val editor = prefs.edit()
+        if (packageName.isNullOrBlank()) {
+            editor.remove("tap_pkg_$actionKey")
+        } else {
+            editor.putString("tap_pkg_$actionKey", packageName)
+        }
+        editor.apply()
+    }
+
+    fun getGlassStyle(): GlassStyleConfig {
+        val def = GlassStyleConfig.DEFAULT
+        return GlassStyleConfig(
+            bgTintColor = prefs.getInt("g_bg_tint", def.bgTintColor),
+            textIconColor = prefs.getInt("g_text_icon", def.textIconColor),
+            blurRadiusPercent = prefs.getFloat("g_blur", def.blurRadiusPercent),
+            vibrancyPercent = prefs.getFloat("g_vibrancy", def.vibrancyPercent),
+            glassEdgeStyle = GlassEdgeStyle.fromId(prefs.getInt("g_edge_style", def.glassEdgeStyle.id)),
+            refractionDp = prefs.getFloat("g_refraction", def.refractionDp),
+            depthDp = prefs.getFloat("g_depth", def.depthDp),
+            dispersionPercent = prefs.getFloat("g_dispersion", def.dispersionPercent),
+            edgeLightPercent = prefs.getFloat("g_edge_light", def.edgeLightPercent),
+            cornerRadiusDp = prefs.getFloat("g_corner_radius", def.cornerRadiusDp),
+            cardTintColor = prefs.getInt("g_card_tint", def.cardTintColor),
+            cardStrokeColor = prefs.getInt("g_card_stroke", def.cardStrokeColor),
+            cardTextIconColor = prefs.getInt("g_card_text", def.cardTextIconColor),
+            accentColor = prefs.getInt("g_accent", def.accentColor),
+            showTextShadow = prefs.getBoolean("g_shadow", def.showTextShadow)
+        )
+    }
+
+    fun saveGlassStyle(style: GlassStyleConfig) {
+        prefs.edit()
+            .putInt("g_bg_tint", style.bgTintColor)
+            .putInt("g_text_icon", style.textIconColor)
+            .putFloat("g_blur", style.blurRadiusPercent)
+            .putFloat("g_vibrancy", style.vibrancyPercent)
+            .putInt("g_edge_style", style.glassEdgeStyle.id)
+            .putFloat("g_refraction", style.refractionDp)
+            .putFloat("g_depth", style.depthDp)
+            .putFloat("g_dispersion", style.dispersionPercent)
+            .putFloat("g_edge_light", style.edgeLightPercent)
+            .putFloat("g_corner_radius", style.cornerRadiusDp)
+            .putInt("g_card_tint", style.cardTintColor)
+            .putInt("g_card_stroke", style.cardStrokeColor)
+            .putInt("g_card_text", style.cardTextIconColor)
+            .putInt("g_accent", style.accentColor)
+            .putBoolean("g_shadow", style.showTextShadow)
+            .apply()
+    }
+
     companion object {
         const val KEY_CLOCK_WEATHER = "clock_weather"
         const val KEY_CALENDAR = "calendar"
@@ -93,5 +147,15 @@ class PrefsManager(private val context: Context) {
         const val KEY_ALARM = "alarm"
         const val KEY_DEVICE_CARE = "device_care"
         const val KEY_SEARCH = "search"
+        const val KEY_GLASS_FRAME = "glass_frame"
+
+        const val TAP_CLOCK = "clock"
+        const val TAP_WEATHER = "weather"
+        const val TAP_CALENDAR = "calendar"
+        const val TAP_MUSIC = "music"
+        const val TAP_ALARM = "alarm"
+        const val TAP_DEVICE_CARE = "device_care"
+        const val TAP_SEARCH = "search"
+        const val TAP_VOICE = "voice"
     }
 }

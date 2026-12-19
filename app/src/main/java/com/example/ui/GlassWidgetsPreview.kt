@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -88,11 +89,19 @@ fun GlassWidgetsShowcase(
     onCycleZone: (WidgetKind) -> Unit,
     onMediaAction: (String) -> Unit,
     onOpenClock: () -> Unit,
+    onOpenAlarm: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenDeviceCare: () -> Unit,
     onOpenSearch: (Boolean) -> Unit,
     contentPadding: PaddingValues
 ) {
+    val style = state.glassStyle
+    val fgColor = Color(style.textIconColor)
+    val cardFg = Color(style.cardTextIconColor)
+    val accent = Color(style.accentColor)
+    val radius = style.cornerRadiusDp.dp
+    val txtShadow = if (style.showTextShadow) Shadow(Color(0x77000000), blurRadius = 8f) else Shadow.None
+
     var currentTimeText by remember {
         mutableStateOf(PersianUtils.formatTime(Calendar.getInstance()))
     }
@@ -134,7 +143,7 @@ fun GlassWidgetsShowcase(
                 GlassSurfaceHost(
                     bitmap = state.glassBitmaps[WidgetKind.CLOCK_WEATHER],
                     height = 148.dp,
-                    cornerRadius = 28.dp,
+                    cornerRadius = radius,
                     onClick = onOpenClock
                 ) {
                     Row(
@@ -147,23 +156,19 @@ fun GlassWidgetsShowcase(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = currentTimeText,
-                                style = MaterialTheme.typography.displayLarge.copy(
-                                    shadow = Shadow(Color(0x77000000), blurRadius = 8f)
-                                ),
-                                color = PearlWhite
+                                style = MaterialTheme.typography.displayLarge.copy(shadow = txtShadow),
+                                color = fgColor
                             )
                             Text(
                                 text = state.jalali.shortDate,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    shadow = Shadow(Color(0x66000000), blurRadius = 6f)
-                                ),
-                                color = PearlWhite.copy(alpha = 0.94f)
+                                style = MaterialTheme.typography.bodyLarge.copy(shadow = txtShadow),
+                                color = fgColor.copy(alpha = 0.94f)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = state.weather.cityName,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = PearlWhite.copy(alpha = 0.78f)
+                                color = fgColor.copy(alpha = 0.78f)
                             )
                         }
 
@@ -173,9 +178,9 @@ fun GlassWidgetsShowcase(
                                     text = "${PersianUtils.toPersianDigits(state.weather.tempC)}°",
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         fontSize = 32.sp,
-                                        shadow = Shadow(Color(0x77000000), blurRadius = 8f)
+                                        shadow = txtShadow
                                     ),
-                                    color = PearlWhite
+                                    color = fgColor
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
@@ -196,12 +201,12 @@ fun GlassWidgetsShowcase(
                                     state.weather.isDay
                                 ),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = PearlWhite
+                                color = fgColor
                             )
                             Text(
                                 text = "↑${PersianUtils.toPersianDigits(state.weather.highC)}°  ↓${PersianUtils.toPersianDigits(state.weather.lowC)}°  •  ${PersianUtils.toPersianDigits(state.weather.rainProb)}٪",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = PearlWhite.copy(alpha = 0.85f)
+                                color = fgColor.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -209,7 +214,7 @@ fun GlassWidgetsShowcase(
             }
         }
 
-        // ۲. تقویم شمسی
+        // ۲. تقویم شمسی (باز کردن بادصبا)
         item {
             WidgetCardFrame(
                 kind = WidgetKind.CALENDAR,
@@ -220,7 +225,7 @@ fun GlassWidgetsShowcase(
                 GlassSurfaceHost(
                     bitmap = state.glassBitmaps[WidgetKind.CALENDAR],
                     height = 132.dp,
-                    cornerRadius = 26.dp,
+                    cornerRadius = radius,
                     onClick = onOpenCalendar
                 ) {
                     Column(
@@ -238,27 +243,27 @@ fun GlassWidgetsShowcase(
                                 style = MaterialTheme.typography.displayLarge.copy(
                                     fontSize = 36.sp,
                                     lineHeight = 40.sp,
-                                    shadow = Shadow(Color(0x66000000), blurRadius = 6f)
+                                    shadow = txtShadow
                                 ),
-                                color = PearlWhite
+                                color = fgColor
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = state.jalali.weekDayName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = PearlWhite
+                                    style = MaterialTheme.typography.titleMedium.copy(shadow = txtShadow),
+                                    color = fgColor
                                 )
                                 Text(
                                     text = state.jalali.monthYear,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = PearlWhite.copy(alpha = 0.82f)
+                                    color = fgColor.copy(alpha = 0.84f)
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Rounded.CalendarMonth,
                                 contentDescription = stringResource(R.string.cd_calendar_icon),
-                                tint = PearlWhite.copy(alpha = 0.9f),
+                                tint = accent,
                                 modifier = Modifier.size(26.dp)
                             )
                         }
@@ -271,7 +276,7 @@ fun GlassWidgetsShowcase(
                         Text(
                             text = eventLine,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = PearlWhite.copy(alpha = 0.92f),
+                            color = fgColor.copy(alpha = 0.92f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -279,7 +284,7 @@ fun GlassWidgetsShowcase(
                             Text(
                                 text = second.formattedLine,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = PearlWhite.copy(alpha = 0.78f),
+                                color = fgColor.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -300,7 +305,7 @@ fun GlassWidgetsShowcase(
                 GlassSurfaceHost(
                     bitmap = state.glassBitmaps[WidgetKind.MUSIC],
                     height = 128.dp,
-                    cornerRadius = 26.dp,
+                    cornerRadius = radius,
                     onClick = { onMediaAction("toggle") }
                 ) {
                     Row(
@@ -313,8 +318,8 @@ fun GlassWidgetsShowcase(
                             modifier = Modifier
                                 .size(76.dp)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0x33FFFFFF))
-                                .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(18.dp)),
+                                .background(Color(style.cardTintColor))
+                                .border(1.dp, Color(style.cardStrokeColor), RoundedCornerShape(18.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             val art = state.musicState.albumArt
@@ -329,7 +334,7 @@ fun GlassWidgetsShowcase(
                                 Icon(
                                     imageVector = Icons.Rounded.MusicNote,
                                     contentDescription = stringResource(R.string.cd_album_art),
-                                    tint = PearlWhite,
+                                    tint = cardFg,
                                     modifier = Modifier.size(34.dp)
                                 )
                             }
@@ -338,15 +343,15 @@ fun GlassWidgetsShowcase(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = state.musicState.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = PearlWhite,
+                                style = MaterialTheme.typography.titleMedium.copy(shadow = txtShadow),
+                                color = fgColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = state.musicState.artist,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = PearlWhite.copy(alpha = 0.8f),
+                                color = fgColor.copy(alpha = 0.8f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -363,7 +368,7 @@ fun GlassWidgetsShowcase(
                                         Icon(
                                             imageVector = Icons.Rounded.SkipPrevious,
                                             contentDescription = stringResource(R.string.cd_prev_track),
-                                            tint = PearlWhite,
+                                            tint = cardFg,
                                             modifier = Modifier.size(26.dp)
                                         )
                                     }
@@ -378,7 +383,7 @@ fun GlassWidgetsShowcase(
                                                 Icons.Rounded.PlayArrow
                                             },
                                             contentDescription = stringResource(R.string.cd_play_pause),
-                                            tint = PearlWhite,
+                                            tint = accent,
                                             modifier = Modifier.size(32.dp)
                                         )
                                     }
@@ -389,7 +394,7 @@ fun GlassWidgetsShowcase(
                                         Icon(
                                             imageVector = Icons.Rounded.SkipNext,
                                             contentDescription = stringResource(R.string.cd_next_track),
-                                            tint = PearlWhite,
+                                            tint = cardFg,
                                             modifier = Modifier.size(26.dp)
                                         )
                                     }
@@ -412,8 +417,8 @@ fun GlassWidgetsShowcase(
                 GlassSurfaceHost(
                     bitmap = state.glassBitmaps[WidgetKind.ALARM],
                     height = 112.dp,
-                    cornerRadius = 24.dp,
-                    onClick = onOpenClock
+                    cornerRadius = radius,
+                    onClick = onOpenAlarm
                 ) {
                     Row(
                         modifier = Modifier
@@ -427,27 +432,27 @@ fun GlassWidgetsShowcase(
                                 Icon(
                                     imageVector = Icons.Rounded.Alarm,
                                     contentDescription = stringResource(R.string.cd_alarm_icon),
-                                    tint = GlassCyan,
+                                    tint = accent,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = stringResource(R.string.widget_alarm_next),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = PearlWhite.copy(alpha = 0.85f)
+                                    color = fgColor.copy(alpha = 0.85f)
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = state.alarmInfo.timeText,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = PearlWhite
+                                style = MaterialTheme.typography.headlineMedium.copy(shadow = txtShadow),
+                                color = fgColor
                             )
                         }
                         Text(
                             text = state.alarmInfo.subText,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = PearlWhite.copy(alpha = 0.85f)
+                            color = fgColor.copy(alpha = 0.85f)
                         )
                     }
                 }
@@ -465,7 +470,7 @@ fun GlassWidgetsShowcase(
                 GlassSurfaceHost(
                     bitmap = state.glassBitmaps[WidgetKind.DEVICE_CARE],
                     height = 104.dp,
-                    cornerRadius = 24.dp,
+                    cornerRadius = radius,
                     onClick = onOpenDeviceCare
                 ) {
                     Row(
@@ -479,18 +484,24 @@ fun GlassWidgetsShowcase(
                             icon = Icons.Rounded.BatteryChargingFull,
                             label = stringResource(R.string.widget_care_battery),
                             value = state.deviceCare.batteryLabel,
+                            fgColor = fgColor,
+                            accent = accent,
                             cd = stringResource(R.string.cd_battery_icon)
                         )
                         CareMetricItem(
                             icon = Icons.Rounded.Memory,
                             label = stringResource(R.string.widget_care_ram),
                             value = state.deviceCare.ramLabel,
+                            fgColor = fgColor,
+                            accent = accent,
                             cd = stringResource(R.string.cd_ram_icon)
                         )
                         CareMetricItem(
                             icon = Icons.Rounded.Storage,
                             label = stringResource(R.string.widget_care_storage),
                             value = state.deviceCare.storageLabel,
+                            fgColor = fgColor,
+                            accent = accent,
                             cd = stringResource(R.string.cd_storage_icon)
                         )
                     }
@@ -521,14 +532,14 @@ fun GlassWidgetsShowcase(
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = stringResource(R.string.cd_search_icon),
-                            tint = PearlWhite,
+                            tint = cardFg,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = stringResource(R.string.widget_search_hint),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = PearlWhite.copy(alpha = 0.9f),
+                            style = MaterialTheme.typography.bodyLarge.copy(shadow = txtShadow),
+                            color = fgColor.copy(alpha = 0.92f),
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(
@@ -538,8 +549,52 @@ fun GlassWidgetsShowcase(
                             Icon(
                                 imageVector = Icons.Rounded.Mic,
                                 contentDescription = stringResource(R.string.cd_mic_icon),
-                                tint = PearlWhite,
+                                tint = accent,
                                 modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ۷. قاب شیشه‌ای آزاد (برای تم‌سازی سایر ویجت‌های گوشی!)
+        item {
+            WidgetCardFrame(
+                kind = WidgetKind.GLASS_FRAME,
+                zoneIndex = state.widgetZones[WidgetKind.GLASS_FRAME] ?: 2,
+                onCycleZone = { onCycleZone(WidgetKind.GLASS_FRAME) },
+                onPin = { onPinWidget(WidgetKind.GLASS_FRAME) }
+            ) {
+                GlassSurfaceHost(
+                    bitmap = state.glassBitmaps[WidgetKind.GLASS_FRAME],
+                    height = 96.dp,
+                    cornerRadius = radius,
+                    onClick = { onPinWidget(WidgetKind.GLASS_FRAME) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Layers,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "پس‌زمینه برای سایر ویجت‌ها",
+                                style = MaterialTheme.typography.titleMedium.copy(shadow = txtShadow),
+                                color = fgColor
+                            )
+                            Text(
+                                text = "در لانچر هوشمند این قاب خالی را پشت هر ویجت دیگری قرار دهید",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = fgColor.copy(alpha = 0.82f)
                             )
                         }
                     }
@@ -658,7 +713,6 @@ private fun WidgetCardFrame(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // تغییر سریع ناحیه برش والپیپر با یک لمس (بدون اسلایدر)
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -677,7 +731,6 @@ private fun WidgetCardFrame(
                     )
                 }
 
-                // افزودن مستقیم ویجت به صفحه اصلی
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -753,28 +806,30 @@ private fun GlassSurfaceHost(
 
 @Composable
 private fun CareMetricItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     value: String,
+    fgColor: Color,
+    accent: Color,
     cd: String
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(
             imageVector = icon,
             contentDescription = cd,
-            tint = GlassCyan,
+            tint = accent,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = PearlWhite.copy(alpha = 0.78f)
+            color = fgColor.copy(alpha = 0.78f)
         )
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,
-            color = PearlWhite
+            color = fgColor
         )
     }
 }

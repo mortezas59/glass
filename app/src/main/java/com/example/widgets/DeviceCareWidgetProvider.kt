@@ -6,9 +6,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.RemoteViews
 import com.example.R
+import com.example.core.AppLaunchHelper
 import com.example.core.DeviceMetricsReader
 import com.example.core.LiquidGlassRenderer
 import com.example.core.PrefsManager
@@ -42,11 +42,13 @@ class DeviceCareWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 320, 100)
             val prefs = PrefsManager(context)
+            val style = prefs.getGlassStyle()
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
-                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_DEVICE_CARE, 3)
+                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_DEVICE_CARE, 3),
+                styleOverride = style
             )
             val stats = DeviceMetricsReader.readDeviceCare(context)
 
@@ -56,14 +58,25 @@ class DeviceCareWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.tv_ram_val, stats.ramLabel)
                 setTextViewText(R.id.tv_storage_val, stats.storageLabel)
 
-                val careIntent =
-                    context.packageManager.getLaunchIntentForPackage("com.samsung.android.lool")
-                        ?: Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
-                careIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                setTextColor(R.id.tv_battery_lbl, style.textIconColor)
+                setTextColor(R.id.tv_ram_lbl, style.textIconColor)
+                setTextColor(R.id.tv_storage_lbl, style.textIconColor)
+                setTextColor(R.id.tv_battery_val, style.textIconColor)
+                setTextColor(R.id.tv_ram_val, style.textIconColor)
+                setTextColor(R.id.tv_storage_val, style.textIconColor)
+                setInt(R.id.iv_battery_icon, "setColorFilter", style.accentColor)
+                setInt(R.id.iv_ram_icon, "setColorFilter", style.accentColor)
+                setInt(R.id.iv_storage_icon, "setColorFilter", style.accentColor)
 
+                val careIntent = AppLaunchHelper.resolveIntent(context, PrefsManager.TAP_DEVICE_CARE)
                 setOnClickPendingIntent(
                     R.id.widget_root,
-                    PendingIntent.getActivity(context, 50, careIntent, PendingIntent.FLAG_IMMUTABLE)
+                    PendingIntent.getActivity(
+                        context,
+                        50,
+                        careIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
                 )
             }
             manager.updateAppWidget(widgetId, views)

@@ -9,6 +9,7 @@
     <string name="widget_label_alarm">آلارم (شیشه مایع)</string>
     <string name="widget_label_device_care">مراقبت از گوشی (شیشه مایع)</string>
     <string name="widget_label_search">سرچ گوگل (شیشه مایع)</string>
+    <string name="widget_label_glass_frame">قاب شیشه‌ای آزاد (برای سایر ویجت‌ها)</string>
 
     <string name="widget_clock_date_placeholder">شنبه ۲۸ آذر</string>
     <string name="widget_city_default">تهران</string>

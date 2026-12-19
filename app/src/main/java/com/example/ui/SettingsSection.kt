@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,13 +27,18 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -42,6 +49,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,8 +64,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.LaunchableAppInfo
 import com.example.ui.theme.AmberWarn
 import com.example.ui.theme.EmeraldOk
 import com.example.ui.theme.GlassBorder
@@ -73,10 +86,13 @@ fun SettingsSection(
     onRequestGpsWeather: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onSetTapApp: (String, String?) -> Unit,
     onSetWidgetZone: (WidgetKind, Int) -> Unit,
     onRebuildAll: () -> Unit,
     contentPadding: PaddingValues
 ) {
+    var pickingSlot by remember { mutableStateOf<TapActionSlot?>(null) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -92,19 +108,89 @@ fun SettingsSection(
         item {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 Text(
-                    text = "تنظیمات ساده",
+                    text = "تنظیمات ویجت‌ها",
                     style = MaterialTheme.typography.headlineMedium,
                     color = PearlWhite
                 )
                 Text(
-                    text = "بدون اسلایدر و پیچیدگی — فقط پس‌زمینه، شهر و دسترسی‌ها",
+                    text = "انتخاب برنامه‌ی هر ویجت، پس‌زمینه، آب‌وهوا و دسترسی‌ها",
                     style = MaterialTheme.typography.bodyMedium,
                     color = PearlWhite.copy(alpha = 0.78f)
                 )
             }
         }
 
-        // کارت ۱: پس‌زمینه شیشه مایع
+        // کارت ۱: برنامه‌ای که با ضربه روی هر ویجت باز می‌شود (ساعت، آلارم، بادصبا و...)
+        item {
+            FrostedPanel(title = "برنامه‌ی هر ویجت هنگام لمس", icon = Icons.Rounded.TouchApp) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MainViewModel.TAP_SLOTS.forEach { slot ->
+                        val currentLabel = state.tapAppLabels[slot.actionKey] ?: "پیش‌فرض"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0x1EFFFFFF))
+                                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(16.dp))
+                                .testTag("tap_app_slot_${slot.actionKey}")
+                                .clickable { pickingSlot = slot }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = slot.titleFa,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                    color = PearlWhite
+                                )
+                                Text(
+                                    text = slot.subtitleFa,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PearlWhite.copy(alpha = 0.7f)
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = currentLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = GlassCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    tint = GlassCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // کارت ۲: راهنمای شفاف‌سازی سایر ویجت‌های گوشی
+        item {
+            FrostedPanel(title = "تم شیشه مایع برای سایر ویجت‌های گوشی", icon = Icons.Rounded.Layers) {
+                Text(
+                    text = "اندروید به دلیل امنیت اجازه نمی‌دهد یک برنامه ظاهر ویجت برنامه‌های دیگر را مستقیم تغییر دهد؛ اما یک ویجت قاب شیشه‌ای آزاد به برنامه اضافه شده است.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PearlWhite.copy(alpha = 0.88f)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "در لانچر هوشمند، ویجت قاب شیشه‌ای آزاد را هم‌اندازه‌ی ویجت مورد نظرتان کنید و از منوی چیدمان، آن را پشت ویجت دیگر قرار دهید تا همان افکت شکست نور و تاری روی آن هم بیفتد.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = GlassCyan.copy(alpha = 0.92f)
+                )
+            }
+        }
+
+        // کارت ۳: پس‌زمینه شیشه مایع
         item {
             FrostedPanel(title = "پس‌زمینه شیشه مایع", icon = Icons.Rounded.Image) {
                 Row(
@@ -134,14 +220,14 @@ fun SettingsSection(
                             text = if (state.hasCustomWallpaper) {
                                 "والپیپر شخصی شما فعال است"
                             } else {
-                                "والپیپر پیش‌فرض Aurora فعال است"
+                                "والپیپر پیش‌فرض فعال است"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = PearlWhite
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "برای تطبیق کامل شکست نور روی صفحه اصلی سامسونگ یا Smart Launcher، همان تصویر پس‌زمینه گوشی را انتخاب کنید.",
+                            text = "برای تطبیق کامل شکست نور، همان تصویر پس‌زمینه‌ی گوشی خودتان را انتخاب کنید.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = PearlWhite.copy(alpha = 0.76f)
                         )
@@ -186,9 +272,9 @@ fun SettingsSection(
             }
         }
 
-        // کارت ۲: آب‌وهوای رایگان Open-Meteo
+        // کارت ۴: آب‌وهوای رایگان
         item {
-            FrostedPanel(title = "منبع آب‌وهوا (رایگان Open-Meteo)", icon = Icons.Rounded.WbSunny) {
+            FrostedPanel(title = "منبع آب‌وهوای رایگان", icon = Icons.Rounded.WbSunny) {
                 OutlinedTextField(
                     value = state.cityQuery,
                     onValueChange = onCityQueryChange,
@@ -244,13 +330,13 @@ fun SettingsSection(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("GPS", color = PearlWhite)
+                        Text("موقعیت", color = PearlWhite)
                     }
                 }
             }
         }
 
-        // کارت ۳: دسترسی‌ها
+        // کارت ۵: دسترسی‌ها
         item {
             FrostedPanel(title = "دسترسی‌های سیستم", icon = Icons.Rounded.CheckCircle) {
                 PermissionRow(
@@ -271,7 +357,7 @@ fun SettingsSection(
                     icon = Icons.Rounded.NotificationsActive,
                     title = "دسترسی موزیک (اعلان‌ها)",
                     subtitle = if (state.hasMusicPermission) {
-                        "فعال — کنترل Spotify و Samsung Music آماده است"
+                        "فعال — کنترل پخش‌کننده آماده است"
                     } else {
                         "برای خواندن نام آهنگ، کاور و دکمه‌های کنترل"
                     },
@@ -283,7 +369,7 @@ fun SettingsSection(
             }
         }
 
-        // کارت ۴: جایگاه عمودی برش والپیپر برای هر ویجت (چیپ‌های انتخاب سریع)
+        // کارت ۶: جایگاه عمودی برش والپیپر
         item {
             FrostedPanel(title = "جایگاه ویجت روی صفحه (برش دقیق)", icon = Icons.Rounded.Info) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -308,9 +394,7 @@ fun SettingsSection(
                                             .minimumInteractiveComponentSize()
                                             .height(40.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(
-                                                if (isSel) GlassCyan else Color(0x22FFFFFF)
-                                            )
+                                            .background(if (isSel) GlassCyan else Color(0x22FFFFFF))
                                             .border(
                                                 1.dp,
                                                 if (isSel) GlassCyan else Color(0x44FFFFFF),
@@ -336,7 +420,7 @@ fun SettingsSection(
             }
         }
 
-        // دکمه بازسازی همه ویجت‌ها
+        // دکمه بازسازی همه
         item {
             Button(
                 onClick = onRebuildAll,
@@ -361,6 +445,104 @@ fun SettingsSection(
             }
         }
     }
+
+    pickingSlot?.let { slot ->
+        AppPickerDialog(
+            title = "انتخاب برنامه برای ${slot.titleFa}",
+            apps = state.installedApps,
+            onDismiss = { pickingSlot = null },
+            onResetDefault = {
+                onSetTapApp(slot.actionKey, null)
+                pickingSlot = null
+            },
+            onSelectApp = { app ->
+                onSetTapApp(slot.actionKey, app.packageName)
+                pickingSlot = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun AppPickerDialog(
+    title: String,
+    apps: List<LaunchableAppInfo>,
+    onDismiss: () -> Unit,
+    onResetDefault: () -> Unit,
+    onSelectApp: (LaunchableAppInfo) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filtered = remember(apps, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) apps
+        else apps.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0F1D35),
+        titleContentColor = PearlWhite,
+        textContentColor = PearlWhite,
+        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("جستجو در برنامه‌ها…") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = GlassCyan,
+                        unfocusedBorderColor = GlassBorder,
+                        focusedTextColor = PearlWhite,
+                        unfocusedTextColor = PearlWhite
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                ) {
+                    items(filtered, key = { it.packageName }) { app ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectApp(app) }
+                                .padding(vertical = 10.dp, horizontal = 4.dp)
+                        ) {
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = PearlWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = app.packageName,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PearlWhite.copy(alpha = 0.55f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        HorizontalDivider(color = Color(0x1FFFFFFF))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onResetDefault) {
+                Text("حالت پیش‌فرض", color = GlassCyan, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("بستن", color = PearlWhite.copy(alpha = 0.72f))
+            }
+        }
+    )
 }
 
 @Composable
@@ -371,7 +553,7 @@ private fun FrostedPanel(
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = GlassSurfaceStrong.copy(alpha = 0.64f),
+        color = GlassSurfaceStrong.copy(alpha = 0.68f),
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, GlassBorder, RoundedCornerShape(24.dp))

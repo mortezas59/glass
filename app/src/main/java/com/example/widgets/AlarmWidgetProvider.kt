@@ -7,9 +7,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.provider.AlarmClock
 import android.widget.RemoteViews
 import com.example.R
+import com.example.core.AppLaunchHelper
 import com.example.core.DeviceMetricsReader
 import com.example.core.LiquidGlassRenderer
 import com.example.core.PrefsManager
@@ -41,11 +41,13 @@ class AlarmWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 180, 120)
             val prefs = PrefsManager(context)
+            val style = prefs.getGlassStyle()
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
-                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_ALARM, 3)
+                zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_ALARM, 3),
+                styleOverride = style
             )
             val alarmInfo = DeviceMetricsReader.readNextAlarm(context)
 
@@ -54,12 +56,20 @@ class AlarmWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.tv_alarm_time, alarmInfo.timeText)
                 setTextViewText(R.id.tv_alarm_day, alarmInfo.subText)
 
-                val openClock = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
+                setTextColor(R.id.tv_alarm_label, style.textIconColor)
+                setTextColor(R.id.tv_alarm_time, style.textIconColor)
+                setTextColor(R.id.tv_alarm_day, style.textIconColor)
+                setInt(R.id.iv_alarm_icon, "setColorFilter", style.accentColor)
+
+                val openAlarm = AppLaunchHelper.resolveIntent(context, PrefsManager.TAP_ALARM)
                 setOnClickPendingIntent(
                     R.id.widget_root,
-                    PendingIntent.getActivity(context, 40, openClock, PendingIntent.FLAG_IMMUTABLE)
+                    PendingIntent.getActivity(
+                        context,
+                        40,
+                        openAlarm,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
                 )
             }
             manager.updateAppWidget(widgetId, views)

@@ -9,6 +9,13 @@
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.samsung.android.lool" />
+        <package android:name="com.sec.android.app.clockpackage" />
+        <package android:name="com.mobiliha.badesaba.play" />
+        <package android:name="com.mobiliha.badesaba" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.APP_CALENDAR" />
@@ -133,6 +140,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_search_info" />
+        </receiver>
+
+        <!-- ۷. قاب شیشه‌ای آزاد (برای تم‌سازی سایر ویجت‌های گوشی در Smart Launcher) -->
+        <receiver
+            android:name=".widgets.GlassFrameWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label_glass_frame">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_glass_frame_info" />
         </receiver>
 
     </application>
