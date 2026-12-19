@@ -16,7 +16,13 @@ import com.example.core.WidgetUpdateHelper
 
 class CalendarWidgetProvider : AppWidgetProvider() {
 
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
         ids.forEach { updateWidget(context, manager, it) }
     }
 
@@ -33,13 +39,15 @@ class CalendarWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 320, 150)
             val prefs = PrefsManager(context)
-            val style = prefs.getGlassStyle()
+            val style = prefs.getEffectiveWidgetStyle(PrefsManager.KEY_CALENDAR)
+            val cropRect = prefs.getWidgetCropRect(PrefsManager.KEY_CALENDAR, 1)
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
                 zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_CALENDAR, 1),
-                styleOverride = style
+                styleOverride = style,
+                cropRect = cropRect
             )
             val jalali = PersianUtils.gregorianToJalali()
             val hasPerm = DeviceMetricsReader.hasCalendarPermission(context)
@@ -51,6 +59,8 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                 else -> events[0].formattedLine
             }
             val secondLine = events.getOrNull(1)?.formattedLine ?: ""
+            val isMinimal = style.layoutVariant == 1
+            val s = style.textScale
 
             val views = RemoteViews(context.packageName, R.layout.widget_calendar).apply {
                 setImageViewBitmap(R.id.iv_glass_bg, bg)
@@ -59,6 +69,14 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.tv_month_year, jalali.monthYear)
                 setTextViewText(R.id.tv_event_1, firstLine)
                 setTextViewText(R.id.tv_event_2, secondLine)
+
+                setViewVisibility(R.id.tv_event_2, if (isMinimal || secondLine.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
+
+                setTextViewTextSize(R.id.tv_day_num, android.util.TypedValue.COMPLEX_UNIT_SP, 32f * s)
+                setTextViewTextSize(R.id.tv_weekday, android.util.TypedValue.COMPLEX_UNIT_SP, 15f * s)
+                setTextViewTextSize(R.id.tv_month_year, android.util.TypedValue.COMPLEX_UNIT_SP, 13f * s)
+                setTextViewTextSize(R.id.tv_event_1, android.util.TypedValue.COMPLEX_UNIT_SP, 13f * s)
+                setTextViewTextSize(R.id.tv_event_2, android.util.TypedValue.COMPLEX_UNIT_SP, 12f * s)
 
                 setTextColor(R.id.tv_day_num, style.textIconColor)
                 setTextColor(R.id.tv_weekday, style.textIconColor)

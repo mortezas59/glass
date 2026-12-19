@@ -20,8 +20,10 @@ import com.example.core.LiquidGlassRenderer
 import com.example.core.NextAlarmInfo
 import com.example.core.PersianUtils
 import com.example.core.PrefsManager
+import com.example.core.SavedGlassPreset
 import com.example.core.WeatherRepository
 import com.example.core.WeatherSnapshot
+import com.example.core.WidgetCropRect
 import com.example.core.WidgetUpdateHelper
 import com.example.service.MediaNotificationService
 import com.example.service.MusicState
@@ -77,6 +79,13 @@ data class GlassAppUiState(
     val hasCustomWallpaper: Boolean = false,
     val isAgslSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
     val glassStyle: GlassStyleConfig = GlassStyleConfig.DEFAULT,
+    val selectedStudioTarget: WidgetKind? = null, // null = تنظیم همه‌ی ویجت‌ها
+    val widgetCustomEnabled: Map<WidgetKind, Boolean> = WidgetKind.entries.associateWith { false },
+    val widgetStyles: Map<WidgetKind, GlassStyleConfig> = WidgetKind.entries.associateWith { GlassStyleConfig.DEFAULT },
+    val widgetCropRects: Map<WidgetKind, WidgetCropRect> = WidgetKind.entries.associateWith {
+        WidgetCropRect(0.5f, PrefsManager.zoneToYFraction(it.defaultZone))
+    },
+    val savedPresets: List<SavedGlassPreset> = emptyList(),
     val studioPreviewBitmap: Bitmap? = null,
     val widgetZones: Map<WidgetKind, Int> = WidgetKind.entries.associateWith { it.defaultZone },
     val tapAppLabels: Map<String, String> = emptyMap(),
@@ -87,7 +96,10 @@ data class GlassAppUiState(
     val isLoadingWeather: Boolean = false,
     val isRenderingGlass: Boolean = false,
     val statusMessage: String? = null
-)
+) {
+    val activeStudioStyle: GlassStyleConfig
+        get() = selectedStudioTarget?.let { widgetStyles[it] ?: glassStyle } ?: glassStyle
+}
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -101,6 +113,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             weather = prefs.getWeatherSnapshot(),
             cityQuery = prefs.cityName,
             glassStyle = prefs.getGlassStyle(),
+            widgetCustomEnabled = WidgetKind.entries.associateWith { prefs.hasWidgetCustomStyle(it.key) },
+            widgetStyles = WidgetKind.entries.associateWith { prefs.getEffectiveWidgetStyle(it.key) },
+            widgetCropRects = WidgetKind.entries.associateWith { prefs.getWidgetCropRect(it.key, it.defaultZone) },
+            savedPresets = prefs.getSavedPresets(),
             hasCustomWallpaper = prefs.hasCustomWallpaper(),
             hasCalendarPermission = DeviceMetricsReader.hasCalendarPermission(appContext),
             hasMusicPermission = MediaNotificationService.isNotificationAccessEnabled(appContext),
@@ -115,6 +131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<GlassAppUiState> = _uiState.asStateFlow()
 
     init {
+        WidgetUpdateHelper.scheduleLiveRefresh(appContext)
         refreshAll(fetchRemoteWeather = true)
         loadInstalledAppsAsync()
     }
@@ -153,29 +170,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateGlassStyle(transform: (GlassStyleConfig) -> GlassStyleConfig) {
-        val updated = transform(_uiState.value.glassStyle)
-        _uiState.update { it.copy(glassStyle = updated) }
-        prefs.saveGlassStyle(updated)
+    fun selectStudioTarget(kind: WidgetKind?) {
+        _uiState.update { it.copy(selectedStudioTarget = kind) }
+        renderStudioPreviewOnly()
+    }
 
-        // رندر سریع پیش‌نمایش زنده در استودیو
+    fun toggleWidgetCustomStyle(kind: WidgetKind, enabled: Boolean) {
+        prefs.setWidgetCustomStyleEnabled(kind.key, enabled)
+        val effective = prefs.getEffectiveWidgetStyle(kind.key)
+        _uiState.update { state ->
+            state.copy(
+                widgetCustomEnabled = state.widgetCustomEnabled.toMutableMap().apply { put(kind, enabled) },
+                widgetStyles = state.widgetStyles.toMutableMap().apply { put(kind, effective) },
+                statusMessage = if (enabled) {
+                    "استایل اختصاصی «${kind.titleFa}» فعال شد."
+                } else {
+                    "«${kind.titleFa}» از تم عمومی پیروی می‌کند."
+                }
+            )
+        }
+        scheduleFullWidgetSync()
+        renderStudioPreviewOnly()
+    }
+
+    fun updateGlassStyle(transform: (GlassStyleConfig) -> GlassStyleConfig) {
+        val target = _uiState.value.selectedStudioTarget
+        val updated: GlassStyleConfig
+
+        if (target == null) {
+            updated = transform(_uiState.value.glassStyle)
+            prefs.saveGlassStyle(updated)
+            _uiState.update { state ->
+                val newMap = state.widgetStyles.toMutableMap()
+                WidgetKind.entries.forEach { k ->
+                    if (state.widgetCustomEnabled[k] != true) {
+                        newMap[k] = updated
+                    }
+                }
+                state.copy(glassStyle = updated, widgetStyles = newMap)
+            }
+        } else {
+            val base = _uiState.value.widgetStyles[target] ?: _uiState.value.glassStyle
+            updated = transform(base)
+            prefs.saveWidgetCustomStyle(target.key, updated)
+            _uiState.update { state ->
+                state.copy(
+                    widgetCustomEnabled = state.widgetCustomEnabled.toMutableMap().apply { put(target, true) },
+                    widgetStyles = state.widgetStyles.toMutableMap().apply { put(target, updated) }
+                )
+            }
+        }
+
+        renderStudioPreviewOnly(updated)
+        scheduleFullWidgetSync()
+    }
+
+    private fun renderStudioPreviewOnly(styleOverride: GlassStyleConfig? = null) {
         liveRenderJob?.cancel()
         liveRenderJob = viewModelScope.launch {
             delay(18)
+            val snap = _uiState.value
+            val target = snap.selectedStudioTarget
+            val previewStyle = styleOverride ?: snap.activeStudioStyle
+            val crop = target?.let { snap.widgetCropRects[it] } ?: WidgetCropRect(0.5f, 0.5f)
+            val zone = target?.defaultZone ?: 2
+            val isPill = target == WidgetKind.SEARCH
             val preview = withContext(Dispatchers.Default) {
                 LiquidGlassRenderer.renderWidgetBackground(
                     context = appContext,
                     widthDp = 340,
-                    heightDp = 164,
-                    zoneIndex = 2,
-                    styleOverride = updated,
+                    heightDp = if (isPill) 72 else 164,
+                    zoneIndex = zone,
+                    isPill = isPill,
+                    styleOverride = previewStyle,
+                    cropRect = crop,
                     useCache = false
                 )
             }
             _uiState.update { it.copy(studioPreviewBitmap = preview) }
         }
+    }
 
-        // به‌روزرسانی بافرشده‌ی تمام ویجت‌های صفحه اصلی و کارت‌های پیش‌نمایش
+    private fun scheduleFullWidgetSync() {
         widgetBroadcastJob?.cancel()
         widgetBroadcastJob = viewModelScope.launch {
             delay(240)
@@ -190,9 +266,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         setStatus("طرح «${preset.labelFa}» اعمال شد.")
     }
 
+    fun saveCurrentAsPreset(name: String) {
+        val current = _uiState.value.activeStudioStyle
+        val updated = prefs.addSavedPreset(name, current)
+        _uiState.update {
+            it.copy(
+                savedPresets = updated,
+                statusMessage = "طرح «${name.trim().ifEmpty { "طرح من" }}» ذخیره شد."
+            )
+        }
+    }
+
+    fun applySavedPreset(preset: SavedGlassPreset) {
+        updateGlassStyle { preset.config }
+        setStatus("طرح ذخیره‌شده «${preset.name}» اعمال شد.")
+    }
+
+    fun deleteSavedPreset(id: String) {
+        val updated = prefs.deleteSavedPreset(id)
+        _uiState.update {
+            it.copy(
+                savedPresets = updated,
+                statusMessage = "طرح حذف شد."
+            )
+        }
+    }
+
     fun resetAllGlassStyle() {
-        updateGlassStyle { GlassStyleConfig.DEFAULT }
-        setStatus("همه تنظیمات شیشه به حالت پیش‌فرض بازگشت.")
+        val target = _uiState.value.selectedStudioTarget
+        if (target == null) {
+            updateGlassStyle { GlassStyleConfig.DEFAULT }
+            setStatus("تنظیمات عمومی شیشه به حالت پیش‌فرض بازگشت.")
+        } else {
+            updateGlassStyle { GlassStyleConfig.DEFAULT }
+            setStatus("تنظیمات «${target.titleFa}» به حالت پیش‌فرض بازگشت.")
+        }
+    }
+
+    fun setWidgetCropRect(kind: WidgetKind, rect: WidgetCropRect) {
+        prefs.setWidgetCropRect(kind.key, rect)
+        val zone = (rect.yFraction * 4f).toInt().coerceIn(0, 4)
+        _uiState.update { state ->
+            state.copy(
+                widgetCropRects = state.widgetCropRects.toMutableMap().apply { put(kind, rect) },
+                widgetZones = state.widgetZones.toMutableMap().apply { put(kind, zone) },
+                statusMessage = "جایگاه دقیق «${kind.titleFa}» ذخیره شد."
+            )
+        }
+        LiquidGlassRenderer.clearCache()
+        WidgetUpdateHelper.updateAllWidgets(appContext)
+        renderPreviewBitmaps(includeStudio = _uiState.value.selectedStudioTarget == kind)
     }
 
     fun setTapActionApp(actionKey: String, packageName: String?) {
@@ -361,15 +484,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setWidgetZone(kind: WidgetKind, zone: Int) {
         val clamped = zone.coerceIn(0, 4)
         prefs.setWidgetZone(kind.key, clamped)
+        val syncedCrop = WidgetCropRect(0.5f, PrefsManager.zoneToYFraction(clamped))
         _uiState.update { state ->
             state.copy(
                 widgetZones = state.widgetZones.toMutableMap().apply { put(kind, clamped) },
+                widgetCropRects = state.widgetCropRects.toMutableMap().apply { put(kind, syncedCrop) },
                 statusMessage = "موقعیت «${kind.titleFa}» روی ${zoneLabel(clamped)} تنظیم شد."
             )
         }
         LiquidGlassRenderer.clearCache()
         WidgetUpdateHelper.updateAllWidgets(appContext)
-        renderPreviewBitmaps(includeStudio = false)
+        renderPreviewBitmaps(includeStudio = _uiState.value.selectedStudioTarget == kind)
     }
 
     fun rebuildAllWidgets() {
@@ -418,37 +543,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isRenderingGlass = true) }
             val result = withContext(Dispatchers.Default) {
                 val wp = LiquidGlassRenderer.loadWallpaperPreview(appContext, 900)
-                val zones = _uiState.value.widgetZones
-                val style = _uiState.value.glassStyle
-                val rendered = mapOf(
-                    WidgetKind.CLOCK_WEATHER to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 148, zones[WidgetKind.CLOCK_WEATHER] ?: 0, styleOverride = style
-                    ),
-                    WidgetKind.CALENDAR to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 134, zones[WidgetKind.CALENDAR] ?: 1, styleOverride = style
-                    ),
-                    WidgetKind.MUSIC to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 128, zones[WidgetKind.MUSIC] ?: 2, styleOverride = style
-                    ),
-                    WidgetKind.ALARM to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 160, 118, zones[WidgetKind.ALARM] ?: 3, styleOverride = style
-                    ),
-                    WidgetKind.DEVICE_CARE to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 96, zones[WidgetKind.DEVICE_CARE] ?: 3, styleOverride = style
-                    ),
-                    WidgetKind.SEARCH to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 62, zones[WidgetKind.SEARCH] ?: 4, isPill = true, styleOverride = style
-                    ),
-                    WidgetKind.GLASS_FRAME to LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 320, 110, zones[WidgetKind.GLASS_FRAME] ?: 2, styleOverride = style
+                val snap = _uiState.value
+                val zones = snap.widgetZones
+                val crops = snap.widgetCropRects
+                val styles = snap.widgetStyles
+                val fallbackStyle = snap.glassStyle
+
+                fun renderKind(kind: WidgetKind, wDp: Int, hDp: Int, isPill: Boolean = false): Bitmap =
+                    LiquidGlassRenderer.renderWidgetBackground(
+                        context = appContext,
+                        widthDp = wDp,
+                        heightDp = hDp,
+                        zoneIndex = zones[kind] ?: kind.defaultZone,
+                        isPill = isPill,
+                        styleOverride = styles[kind] ?: fallbackStyle,
+                        cropRect = crops[kind]
                     )
+
+                val rendered = mapOf(
+                    WidgetKind.CLOCK_WEATHER to renderKind(WidgetKind.CLOCK_WEATHER, 320, 148),
+                    WidgetKind.CALENDAR to renderKind(WidgetKind.CALENDAR, 320, 134),
+                    WidgetKind.MUSIC to renderKind(WidgetKind.MUSIC, 320, 128),
+                    WidgetKind.ALARM to renderKind(WidgetKind.ALARM, 160, 118),
+                    WidgetKind.DEVICE_CARE to renderKind(WidgetKind.DEVICE_CARE, 320, 96),
+                    WidgetKind.SEARCH to renderKind(WidgetKind.SEARCH, 320, 62, isPill = true),
+                    WidgetKind.GLASS_FRAME to renderKind(WidgetKind.GLASS_FRAME, 320, 110)
                 )
                 val studio = if (includeStudio) {
+                    val target = snap.selectedStudioTarget
+                    val studioIsPill = target == WidgetKind.SEARCH
                     LiquidGlassRenderer.renderWidgetBackground(
-                        appContext, 340, 164, 2, styleOverride = style, useCache = false
+                        context = appContext,
+                        widthDp = 340,
+                        heightDp = if (studioIsPill) 72 else 164,
+                        zoneIndex = target?.defaultZone ?: 2,
+                        isPill = studioIsPill,
+                        styleOverride = snap.activeStudioStyle,
+                        cropRect = target?.let { crops[it] } ?: WidgetCropRect(0.5f, 0.5f),
+                        useCache = false
                     )
                 } else {
-                    _uiState.value.studioPreviewBitmap
+                    snap.studioPreviewBitmap
                 }
                 Triple(wp, rendered, studio)
             }

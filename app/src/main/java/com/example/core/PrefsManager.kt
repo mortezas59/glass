@@ -2,7 +2,10 @@ package com.example.core
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 data class WeatherSnapshot(
     val cityName: String,
@@ -83,7 +86,28 @@ class PrefsManager(private val context: Context) {
         prefs.getInt("zone_$widgetKey", defaultZone).coerceIn(0, 4)
 
     fun setWidgetZone(widgetKey: String, zone: Int) {
-        prefs.edit().putInt("zone_$widgetKey", zone.coerceIn(0, 4)).apply()
+        val y = zoneToYFraction(zone)
+        prefs.edit()
+            .putInt("zone_$widgetKey", zone.coerceIn(0, 4))
+            .putFloat("crop_x_$widgetKey", 0.5f)
+            .putFloat("crop_y_$widgetKey", y)
+            .apply()
+    }
+
+    fun getWidgetCropRect(widgetKey: String, defaultZone: Int): WidgetCropRect {
+        val defY = zoneToYFraction(getWidgetZone(widgetKey, defaultZone))
+        val x = prefs.getFloat("crop_x_$widgetKey", 0.5f).coerceIn(0.0f, 1.0f)
+        val y = prefs.getFloat("crop_y_$widgetKey", defY).coerceIn(0.0f, 1.0f)
+        return WidgetCropRect(x, y)
+    }
+
+    fun setWidgetCropRect(widgetKey: String, rect: WidgetCropRect) {
+        val zone = (rect.yFraction * 4f).toInt().coerceIn(0, 4)
+        prefs.edit()
+            .putFloat("crop_x_$widgetKey", rect.xFraction.coerceIn(0f, 1f))
+            .putFloat("crop_y_$widgetKey", rect.yFraction.coerceIn(0f, 1f))
+            .putInt("zone_$widgetKey", zone)
+            .apply()
     }
 
     fun getTapAppPackage(actionKey: String): String? =
@@ -91,15 +115,20 @@ class PrefsManager(private val context: Context) {
 
     fun setTapAppPackage(actionKey: String, packageName: String?) {
         val editor = prefs.edit()
-        if (packageName.isNullOrBlank()) {
-            editor.remove("tap_pkg_$actionKey")
-        } else {
-            editor.putString("tap_pkg_$actionKey", packageName)
-        }
+        if (packageName.isNullOrBlank()) editor.remove("tap_pkg_$actionKey")
+        else editor.putString("tap_pkg_$actionKey", packageName)
         editor.apply()
     }
 
+    // استایل اصلی (Global)
     fun getGlassStyle(): GlassStyleConfig {
+        val raw = prefs.getString("g_style_json", null)
+        if (!raw.isNullOrBlank()) {
+            try {
+                return GlassStyleConfig.fromJson(JSONObject(raw))
+            } catch (_: Exception) {
+            }
+        }
         val def = GlassStyleConfig.DEFAULT
         return GlassStyleConfig(
             bgTintColor = prefs.getInt("g_bg_tint", def.bgTintColor),
@@ -122,22 +151,87 @@ class PrefsManager(private val context: Context) {
 
     fun saveGlassStyle(style: GlassStyleConfig) {
         prefs.edit()
-            .putInt("g_bg_tint", style.bgTintColor)
-            .putInt("g_text_icon", style.textIconColor)
-            .putFloat("g_blur", style.blurRadiusPercent)
-            .putFloat("g_vibrancy", style.vibrancyPercent)
-            .putInt("g_edge_style", style.glassEdgeStyle.id)
-            .putFloat("g_refraction", style.refractionDp)
-            .putFloat("g_depth", style.depthDp)
-            .putFloat("g_dispersion", style.dispersionPercent)
-            .putFloat("g_edge_light", style.edgeLightPercent)
-            .putFloat("g_corner_radius", style.cornerRadiusDp)
-            .putInt("g_card_tint", style.cardTintColor)
-            .putInt("g_card_stroke", style.cardStrokeColor)
-            .putInt("g_card_text", style.cardTextIconColor)
-            .putInt("g_accent", style.accentColor)
-            .putBoolean("g_shadow", style.showTextShadow)
+            .putString("g_style_json", style.toJson().toString())
             .apply()
+    }
+
+    // استایل مستقل برای هر ویجت (اختیاری)
+    fun hasWidgetCustomStyle(widgetKey: String): Boolean =
+        prefs.getBoolean("custom_style_enabled_$widgetKey", false)
+
+    fun setWidgetCustomStyleEnabled(widgetKey: String, enabled: Boolean) {
+        val editor = prefs.edit().putBoolean("custom_style_enabled_$widgetKey", enabled)
+        if (enabled && prefs.getString("custom_style_json_$widgetKey", null).isNullOrBlank()) {
+            editor.putString("custom_style_json_$widgetKey", getGlassStyle().toJson().toString())
+        }
+        editor.apply()
+    }
+
+    fun getEffectiveWidgetStyle(widgetKey: String): GlassStyleConfig {
+        if (!hasWidgetCustomStyle(widgetKey)) return getGlassStyle()
+        val raw = prefs.getString("custom_style_json_$widgetKey", null) ?: return getGlassStyle()
+        return try {
+            GlassStyleConfig.fromJson(JSONObject(raw))
+        } catch (_: Exception) {
+            getGlassStyle()
+        }
+    }
+
+    fun saveWidgetCustomStyle(widgetKey: String, style: GlassStyleConfig) {
+        prefs.edit()
+            .putBoolean("custom_style_enabled_$widgetKey", true)
+            .putString("custom_style_json_$widgetKey", style.toJson().toString())
+            .apply()
+    }
+
+    // طرح‌های ذخیره‌شده‌ی کاربر
+    fun getSavedPresets(): List<SavedGlassPreset> {
+        val raw = prefs.getString("saved_presets_json", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.getJSONObject(i)
+                    val id = item.optString("id")
+                    val name = item.optString("name")
+                    val cfg = item.optJSONObject("config") ?: continue
+                    if (id.isNotBlank() && name.isNotBlank()) {
+                        add(SavedGlassPreset(id, name, GlassStyleConfig.fromJson(cfg)))
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addSavedPreset(name: String, config: GlassStyleConfig): List<SavedGlassPreset> {
+        val cleanName = name.trim().ifEmpty { "طرح من" }
+        val updated = getSavedPresets().toMutableList().apply {
+            add(0, SavedGlassPreset(UUID.randomUUID().toString(), cleanName, config))
+        }.take(20)
+        persistSavedPresets(updated)
+        return updated
+    }
+
+    fun deleteSavedPreset(id: String): List<SavedGlassPreset> {
+        val updated = getSavedPresets().filterNot { it.id == id }
+        persistSavedPresets(updated)
+        return updated
+    }
+
+    private fun persistSavedPresets(list: List<SavedGlassPreset>) {
+        val arr = JSONArray()
+        list.forEach { preset ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", preset.id)
+                    put("name", preset.name)
+                    put("config", preset.config.toJson())
+                }
+            )
+        }
+        prefs.edit().putString("saved_presets_json", arr.toString()).apply()
     }
 
     companion object {
@@ -157,5 +251,13 @@ class PrefsManager(private val context: Context) {
         const val TAP_DEVICE_CARE = "device_care"
         const val TAP_SEARCH = "search"
         const val TAP_VOICE = "voice"
+
+        fun zoneToYFraction(zone: Int): Float = when (zone.coerceIn(0, 4)) {
+            0 -> 0.14f
+            1 -> 0.32f
+            2 -> 0.50f
+            3 -> 0.68f
+            else -> 0.86f
+        }
     }
 }

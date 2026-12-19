@@ -1,5 +1,7 @@
 package com.example.core
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -14,6 +16,8 @@ import com.example.widgets.GoogleSearchWidgetProvider
 import com.example.widgets.MusicWidgetProvider
 
 object WidgetUpdateHelper {
+
+    private const val LIVE_REFRESH_INTERVAL_MS = 15L * 60L * 1000L
 
     fun updateAllWidgets(context: Context) {
         val providers = listOf(
@@ -35,6 +39,33 @@ object WidgetUpdateHelper {
                 }
                 context.sendBroadcast(intent)
             }
+        }
+    }
+
+    /**
+     * زمان‌بندی سبک و کم‌مصرف ۱۵ دقیقه‌ای با AlarmManager برای زنده نگه داشتن
+     * آب‌وهوا، باتری، رم، حافظه و تقویم حتی پس از بسته شدن برنامه.
+     */
+    fun scheduleLiveRefresh(context: Context) {
+        try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, WidgetLiveUpdateReceiver::class.java).apply {
+                action = WidgetLiveUpdateReceiver.ACTION_PERIODIC_LIVE_REFRESH
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                901,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val triggerAt = System.currentTimeMillis() + LIVE_REFRESH_INTERVAL_MS
+            alarmManager.setInexactRepeating(
+                AlarmManager.RTC,
+                triggerAt,
+                LIVE_REFRESH_INTERVAL_MS,
+                pending
+            )
+        } catch (_: Exception) {
         }
     }
 

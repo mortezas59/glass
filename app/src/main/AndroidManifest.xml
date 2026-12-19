@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
@@ -153,6 +154,24 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_glass_frame_info" />
+        </receiver>
+
+        <!-- گیرنده‌ی زنده نگه‌داشتن خودکار همه‌ی ویجت‌ها -->
+        <receiver
+            android:name=".core.WidgetLiveUpdateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+                <action android:name="android.intent.action.BATTERY_LOW" />
+                <action android:name="android.intent.action.BATTERY_OKAY" />
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
+                <action android:name="com.example.ACTION_PERIODIC_LIVE_REFRESH" />
+            </intent-filter>
         </receiver>
 
     </application>

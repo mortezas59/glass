@@ -24,7 +24,13 @@ class AlarmWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
         ids.forEach { updateWidget(context, manager, it) }
     }
 
@@ -41,20 +47,28 @@ class AlarmWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 180, 120)
             val prefs = PrefsManager(context)
-            val style = prefs.getGlassStyle()
+            val style = prefs.getEffectiveWidgetStyle(PrefsManager.KEY_ALARM)
+            val cropRect = prefs.getWidgetCropRect(PrefsManager.KEY_ALARM, 3)
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
                 zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_ALARM, 3),
-                styleOverride = style
+                styleOverride = style,
+                cropRect = cropRect
             )
             val alarmInfo = DeviceMetricsReader.readNextAlarm(context)
+            val isMinimal = style.layoutVariant == 1
+            val s = style.textScale
 
             val views = RemoteViews(context.packageName, R.layout.widget_alarm).apply {
                 setImageViewBitmap(R.id.iv_glass_bg, bg)
                 setTextViewText(R.id.tv_alarm_time, alarmInfo.timeText)
                 setTextViewText(R.id.tv_alarm_day, alarmInfo.subText)
+                setViewVisibility(R.id.tv_alarm_day, if (isMinimal) android.view.View.GONE else android.view.View.VISIBLE)
+                setTextViewTextSize(R.id.tv_alarm_label, android.util.TypedValue.COMPLEX_UNIT_SP, 13f * s)
+                setTextViewTextSize(R.id.tv_alarm_time, android.util.TypedValue.COMPLEX_UNIT_SP, 26f * s)
+                setTextViewTextSize(R.id.tv_alarm_day, android.util.TypedValue.COMPLEX_UNIT_SP, 12f * s)
 
                 setTextColor(R.id.tv_alarm_label, style.textIconColor)
                 setTextColor(R.id.tv_alarm_time, style.textIconColor)

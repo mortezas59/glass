@@ -35,7 +35,13 @@ class ClockWeatherWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
         ids.forEach { updateWidget(context, manager, it) }
     }
 
@@ -54,15 +60,19 @@ class ClockWeatherWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 320, 150)
             val prefs = PrefsManager(context)
-            val style = prefs.getGlassStyle()
+            val style = prefs.getEffectiveWidgetStyle(PrefsManager.KEY_CLOCK_WEATHER)
+            val cropRect = prefs.getWidgetCropRect(PrefsManager.KEY_CLOCK_WEATHER, 0)
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
                 zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_CLOCK_WEATHER, 0),
-                styleOverride = style
+                styleOverride = style,
+                cropRect = cropRect
             )
             val jalali = PersianUtils.gregorianToJalali()
+            val isMinimal = style.layoutVariant == 1
+            val s = style.textScale
 
             val views = RemoteViews(context.packageName, R.layout.widget_clock_weather).apply {
                 setImageViewBitmap(R.id.iv_glass_bg, bg)
@@ -78,6 +88,18 @@ class ClockWeatherWidgetProvider : AppWidgetProvider() {
                     "↑${PersianUtils.toPersianDigits(prefs.weatherHigh)}°  ↓${PersianUtils.toPersianDigits(prefs.weatherLow)}°  •  ${PersianUtils.toPersianDigits(prefs.weatherRainProb)}٪"
                 )
                 setImageViewResource(R.id.iv_weather_icon, getWeatherIcon(prefs.weatherCode, prefs.isDay))
+
+                // چیدمان مینیمال یا پرجزئیات
+                setViewVisibility(R.id.tv_city, if (isMinimal) android.view.View.GONE else android.view.View.VISIBLE)
+                setViewVisibility(R.id.tv_hi_lo, if (isMinimal) android.view.View.GONE else android.view.View.VISIBLE)
+
+                // اندازه‌ی متن
+                setTextViewTextSize(R.id.tc_clock_time, android.util.TypedValue.COMPLEX_UNIT_SP, 38f * s)
+                setTextViewTextSize(R.id.tv_jalali_date, android.util.TypedValue.COMPLEX_UNIT_SP, 14f * s)
+                setTextViewTextSize(R.id.tv_city, android.util.TypedValue.COMPLEX_UNIT_SP, 12f * s)
+                setTextViewTextSize(R.id.tv_temp, android.util.TypedValue.COMPLEX_UNIT_SP, 30f * s)
+                setTextViewTextSize(R.id.tv_weather_desc, android.util.TypedValue.COMPLEX_UNIT_SP, 13f * s)
+                setTextViewTextSize(R.id.tv_hi_lo, android.util.TypedValue.COMPLEX_UNIT_SP, 11f * s)
 
                 // اعمال رنگ سفارشی کاربر
                 setTextColor(R.id.tc_clock_time, style.textIconColor)

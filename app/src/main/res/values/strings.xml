@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">شیشه مایع</string>
-    <string name="app_subtitle">ویجت‌های فارسی و شمسی برای One UI و Smart Launcher</string>
-    <string name="service_media_label">دسترسی موزیک ویجت شیشه مایع</string>
+    <string name="app_name">ویجت شیشه ای</string>
+    <string name="app_subtitle">ویجت‌های فارسی و شمسی همیشه زنده</string>
+    <string name="service_media_label">دسترسی موزیک ویجت شیشه ای</string>
 
     <string name="widget_label_clock_weather">ساعت و آب‌وهوا (شیشه مایع)</string>
     <string name="widget_label_calendar">تقویم شمسی (شیشه مایع)</string>
@@ -42,4 +42,7 @@
     <string name="cd_wallpaper_preview">پیش‌نمایش پس‌زمینه</string>
     <string name="cd_refresh">به‌روزرسانی</string>
     <string name="cd_add_widget">افزودن به صفحه اصلی</string>
+    <string name="about_title">درباره برنامه</string>
+    <string name="about_role">طراحی و ساخت</string>
+    <string name="about_author">مهندس صفی زاده</string>
 </resources>

@@ -23,7 +23,13 @@ class DeviceCareWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
         ids.forEach { updateWidget(context, manager, it) }
     }
 
@@ -42,21 +48,37 @@ class DeviceCareWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 320, 100)
             val prefs = PrefsManager(context)
-            val style = prefs.getGlassStyle()
+            val style = prefs.getEffectiveWidgetStyle(PrefsManager.KEY_DEVICE_CARE)
+            val cropRect = prefs.getWidgetCropRect(PrefsManager.KEY_DEVICE_CARE, 3)
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
                 zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_DEVICE_CARE, 3),
-                styleOverride = style
+                styleOverride = style,
+                cropRect = cropRect
             )
             val stats = DeviceMetricsReader.readDeviceCare(context)
+            val isMinimal = style.layoutVariant == 1
+            val s = style.textScale
+            val labelVis = if (isMinimal) android.view.View.GONE else android.view.View.VISIBLE
 
             val views = RemoteViews(context.packageName, R.layout.widget_device_care).apply {
                 setImageViewBitmap(R.id.iv_glass_bg, bg)
                 setTextViewText(R.id.tv_battery_val, stats.batteryLabel)
                 setTextViewText(R.id.tv_ram_val, stats.ramLabel)
                 setTextViewText(R.id.tv_storage_val, stats.storageLabel)
+
+                setViewVisibility(R.id.tv_battery_lbl, labelVis)
+                setViewVisibility(R.id.tv_ram_lbl, labelVis)
+                setViewVisibility(R.id.tv_storage_lbl, labelVis)
+
+                setTextViewTextSize(R.id.tv_battery_lbl, android.util.TypedValue.COMPLEX_UNIT_SP, 11f * s)
+                setTextViewTextSize(R.id.tv_ram_lbl, android.util.TypedValue.COMPLEX_UNIT_SP, 11f * s)
+                setTextViewTextSize(R.id.tv_storage_lbl, android.util.TypedValue.COMPLEX_UNIT_SP, 11f * s)
+                setTextViewTextSize(R.id.tv_battery_val, android.util.TypedValue.COMPLEX_UNIT_SP, 14f * s)
+                setTextViewTextSize(R.id.tv_ram_val, android.util.TypedValue.COMPLEX_UNIT_SP, 13f * s)
+                setTextViewTextSize(R.id.tv_storage_val, android.util.TypedValue.COMPLEX_UNIT_SP, 14f * s)
 
                 setTextColor(R.id.tv_battery_lbl, style.textIconColor)
                 setTextColor(R.id.tv_ram_lbl, style.textIconColor)

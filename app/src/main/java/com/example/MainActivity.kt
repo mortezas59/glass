@@ -44,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -67,11 +68,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.AppLaunchHelper
 import com.example.core.PrefsManager
+import com.example.core.WidgetCropRect
 import com.example.core.WidgetUpdateHelper
 import com.example.ui.GlassStudioSection
 import com.example.ui.GlassWidgetsShowcase
 import com.example.ui.MainViewModel
 import com.example.ui.SettingsSection
+import com.example.ui.WallpaperPositionDialog
 import com.example.ui.WidgetKind
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassCyan
@@ -107,6 +110,7 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by vm.uiState.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(1) } // باز شدن مستقیم روی استودیوی شیشه مایع
+    var editingPositionWidget by remember { mutableStateOf<WidgetKind?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -315,10 +319,7 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
                             state = state,
                             onRefreshAll = vm::rebuildAllWidgets,
                             onPinWidget = ::pinWidget,
-                            onCycleZone = { kind ->
-                                val nextZone = ((state.widgetZones[kind] ?: kind.defaultZone) + 1) % 5
-                                vm.setWidgetZone(kind, nextZone)
-                            },
+                            onEditPosition = { editingPositionWidget = it },
                             onMediaAction = vm::sendMediaAction,
                             onOpenClock = {
                                 launchSafe(
@@ -356,8 +357,14 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
 
                         1 -> GlassStudioSection(
                             state = state,
+                            onSelectTarget = vm::selectStudioTarget,
+                            onToggleCustomStyle = vm::toggleWidgetCustomStyle,
                             onUpdateStyle = vm::updateGlassStyle,
                             onApplyPreset = vm::applyPreset,
+                            onSavePreset = vm::saveCurrentAsPreset,
+                            onApplySavedPreset = vm::applySavedPreset,
+                            onDeleteSavedPreset = vm::deleteSavedPreset,
+                            onOpenPositionEditor = { editingPositionWidget = it },
                             onResetAll = vm::resetAllGlassStyle,
                             contentPadding = innerPadding
                         )
@@ -392,14 +399,36 @@ private fun LiquidGlassAppRoot(vm: MainViewModel = viewModel()) {
                                     "صفحه تنظیمات اعلان‌ها باز نشد."
                                 )
                             },
+                            onOpenBatterySettings = {
+                                launchSafe(
+                                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                                    "صفحه تنظیمات باتری در دسترس نیست."
+                                )
+                            },
                             onSetTapApp = vm::setTapActionApp,
                             onSetWidgetZone = vm::setWidgetZone,
+                            onEditPosition = { editingPositionWidget = it },
                             onRebuildAll = vm::rebuildAllWidgets,
                             contentPadding = innerPadding
                         )
                     }
                 }
             }
+        }
+
+        editingPositionWidget?.let { kind ->
+            val currentCrop = state.widgetCropRects[kind]
+                ?: WidgetCropRect(0.5f, PrefsManager.zoneToYFraction(kind.defaultZone))
+            WallpaperPositionDialog(
+                kind = kind,
+                wallpaperBitmap = state.wallpaperBitmap,
+                initialCrop = currentCrop,
+                onDismiss = { editingPositionWidget = null },
+                onSave = { rect ->
+                    vm.setWidgetCropRect(kind, rect)
+                    editingPositionWidget = null
+                }
+            )
         }
     }
 }

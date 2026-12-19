@@ -42,7 +42,13 @@ class MusicWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
         ids.forEach { updateWidget(context, manager, it) }
     }
 
@@ -63,20 +69,27 @@ class MusicWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 320, 140)
             val prefs = PrefsManager(context)
-            val style = prefs.getGlassStyle()
+            val style = prefs.getEffectiveWidgetStyle(PrefsManager.KEY_MUSIC)
+            val cropRect = prefs.getWidgetCropRect(PrefsManager.KEY_MUSIC, 2)
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
                 zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_MUSIC, 2),
-                styleOverride = style
+                styleOverride = style,
+                cropRect = cropRect
             )
             val state = MediaNotificationService.getMusicState(context)
+            val isMinimal = style.layoutVariant == 1
+            val s = style.textScale
 
             val views = RemoteViews(context.packageName, R.layout.widget_music).apply {
                 setImageViewBitmap(R.id.iv_glass_bg, bg)
                 setTextViewText(R.id.tv_song_title, state.title)
                 setTextViewText(R.id.tv_song_artist, state.artist)
+                setViewVisibility(R.id.tv_song_artist, if (isMinimal) android.view.View.GONE else android.view.View.VISIBLE)
+                setTextViewTextSize(R.id.tv_song_title, android.util.TypedValue.COMPLEX_UNIT_SP, 15f * s)
+                setTextViewTextSize(R.id.tv_song_artist, android.util.TypedValue.COMPLEX_UNIT_SP, 12f * s)
                 setImageViewResource(
                     R.id.btn_play_pause,
                     if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play

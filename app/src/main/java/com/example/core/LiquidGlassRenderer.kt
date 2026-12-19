@@ -193,6 +193,7 @@ object LiquidGlassRenderer {
         zoneIndex: Int,
         isPill: Boolean = false,
         styleOverride: GlassStyleConfig? = null,
+        cropRect: WidgetCropRect? = null,
         useCache: Boolean = true
     ): Bitmap {
         val prefs = PrefsManager(context)
@@ -206,12 +207,17 @@ object LiquidGlassRenderer {
         w = (w * scaleDown).roundToInt().coerceAtLeast(96)
         h = (h * scaleDown).roundToInt().coerceAtLeast(56)
 
-        val cacheKey = "${prefs.wallpaperVersion}_${w}x${h}_z${zoneIndex}_p${isPill}_${style.cacheSignature()}"
+        val cropKey = if (cropRect != null) {
+            "cx${(cropRect.xFraction * 100).roundToInt()}_cy${(cropRect.yFraction * 100).roundToInt()}"
+        } else {
+            "z$zoneIndex"
+        }
+        val cacheKey = "${prefs.wallpaperVersion}_${w}x${h}_${cropKey}_p${isPill}_${style.cacheSignature()}"
         if (useCache) {
             bitmapCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
         }
 
-        val cropped = loadAndCropWallpaper(context, w, h, zoneIndex)
+        val cropped = loadAndCropWallpaper(context, w, h, zoneIndex, cropRect)
         val maxRadius = min(w, h) * 0.49f
         val radius = if (isPill) {
             maxRadius
@@ -288,7 +294,8 @@ object LiquidGlassRenderer {
         context: Context,
         targetW: Int,
         targetH: Int,
-        zoneIndex: Int
+        zoneIndex: Int,
+        cropRect: WidgetCropRect? = null
     ): Bitmap {
         val source = loadWallpaperPreview(context, 1080)
         val srcW = source.width.toFloat()
@@ -306,16 +313,25 @@ object LiquidGlassRenderer {
             cropH = cropW / targetRatio
         }
 
-        val left = ((srcW - cropW) * 0.5f).coerceAtLeast(0f)
+        val maxLeft = (srcW - cropW).coerceAtLeast(0f)
         val maxTop = (srcH - cropH).coerceAtLeast(0f)
-        val topFraction = when (zoneIndex.coerceIn(0, 4)) {
-            0 -> 0.08f
-            1 -> 0.28f
-            2 -> 0.48f
-            3 -> 0.68f
-            else -> 0.85f
+
+        val left: Float
+        val top: Float
+        if (cropRect != null) {
+            left = (cropRect.xFraction * srcW - cropW * 0.5f).coerceIn(0f, maxLeft)
+            top = (cropRect.yFraction * srcH - cropH * 0.5f).coerceIn(0f, maxTop)
+        } else {
+            left = (maxLeft * 0.5f).coerceAtLeast(0f)
+            val topFraction = when (zoneIndex.coerceIn(0, 4)) {
+                0 -> 0.08f
+                1 -> 0.28f
+                2 -> 0.48f
+                3 -> 0.68f
+                else -> 0.85f
+            }
+            top = (maxTop * topFraction).coerceIn(0f, maxTop)
         }
-        val top = (maxTop * topFraction).coerceIn(0f, maxTop)
 
         val croppedRect = Bitmap.createBitmap(
             source,

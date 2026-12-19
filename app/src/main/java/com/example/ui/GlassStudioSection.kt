@@ -25,11 +25,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -41,6 +44,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -65,10 +71,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.GlassEdgeStyle
 import com.example.core.GlassPreset
 import com.example.core.GlassStyleConfig
 import com.example.core.PersianUtils
+import com.example.core.SavedGlassPreset
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassCyan
 import com.example.ui.theme.GlassSurfaceStrong
@@ -88,14 +96,23 @@ private enum class ColorTarget(val titleFa: String) {
 @Composable
 fun GlassStudioSection(
     state: GlassAppUiState,
+    onSelectTarget: (WidgetKind?) -> Unit,
+    onToggleCustomStyle: (WidgetKind, Boolean) -> Unit,
     onUpdateStyle: ((GlassStyleConfig) -> GlassStyleConfig) -> Unit,
     onApplyPreset: (GlassPreset) -> Unit,
+    onSavePreset: (String) -> Unit,
+    onApplySavedPreset: (SavedGlassPreset) -> Unit,
+    onDeleteSavedPreset: (String) -> Unit,
+    onOpenPositionEditor: (WidgetKind) -> Unit,
     onResetAll: () -> Unit,
     contentPadding: PaddingValues
 ) {
-    val style = state.glassStyle
+    val target = state.selectedStudioTarget
+    val style = state.activeStudioStyle
+    val isCustomActive = target == null || state.widgetCustomEnabled[target] == true
     var advancedExpanded by remember { mutableStateOf(true) }
     var activeColorTarget by remember { mutableStateOf<ColorTarget?>(null) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -123,7 +140,11 @@ fun GlassStudioSection(
                         color = PearlWhite
                     )
                     Text(
-                        text = "هر اسلایدر را بکشید تا تغییر را زنده ببینید",
+                        text = if (target == null) {
+                            "هر اسلایدر را بکشید تا تغییر را زنده ببینید"
+                        } else {
+                            "در حال ویرایش: ${target.titleFa}"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = PearlWhite.copy(alpha = 0.78f)
                     )
@@ -141,12 +162,7 @@ fun GlassStudioSection(
             }
         }
 
-        // پیش‌نمایش زنده بالای صفحه (دقیقاً مشابه اسکرین‌شات کاربر)
-        item {
-            LiveStudioPreviewCard(state = state)
-        }
-
-        // طرح‌های آماده (Presets)
+        // انتخاب هدف: همه‌ی ویجت‌ها یا یک ویجت مشخص
         item {
             Row(
                 modifier = Modifier
@@ -154,22 +170,182 @@ fun GlassStudioSection(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                GlassPreset.entries.forEach { preset ->
+                TargetChip(
+                    label = "همه‌ی ویجت‌ها",
+                    selected = target == null,
+                    hasDot = false,
+                    testTag = "studio_target_all",
+                    onClick = { onSelectTarget(null) }
+                )
+                WidgetKind.entries.forEach { kind ->
+                    TargetChip(
+                        label = kind.titleFa,
+                        selected = target == kind,
+                        hasDot = state.widgetCustomEnabled[kind] == true,
+                        testTag = "studio_target_${kind.key}",
+                        onClick = { onSelectTarget(kind) }
+                    )
+                }
+            }
+        }
+
+        // پیش‌نمایش زنده بالای صفحه
+        item {
+            LiveStudioPreviewCard(state = state)
+        }
+
+        // کارت فعال‌سازی استایل مستقل و تنظیم جایگاه دقیق روی والپیپر (وقتی یک ویجت مشخص انتخاب شده)
+        if (target != null) {
+            item {
+                StudioPanel {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "استایل اختصاصی «${target.titleFa}»",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = PearlWhite
+                            )
+                            Text(
+                                text = if (isCustomActive) {
+                                    "مستقل از تم عمومی تنظیم می‌شود"
+                                } else {
+                                    "در حال استفاده از تم عمومی همه‌ی ویجت‌ها"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PearlWhite.copy(alpha = 0.72f)
+                            )
+                        }
+                        Switch(
+                            checked = state.widgetCustomEnabled[target] == true,
+                            onCheckedChange = { onToggleCustomStyle(target, it) },
+                            modifier = Modifier.testTag("switch_custom_style_${target.key}")
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { onOpenPositionEditor(target) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("open_position_editor_${target.key}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenWith,
+                            contentDescription = null,
+                            tint = GlassCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("تنظیم دقیق جایگاه روی والپیپر", color = PearlWhite)
+                    }
+                }
+            }
+        }
+
+        // طرح‌های آماده (Presets) و ذخیره طرح شخصی
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0x33FFFFFF),
+                        color = GlassCyan.copy(alpha = 0.25f),
                         modifier = Modifier
-                            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                            .minimumInteractiveComponentSize()
+                            .border(1.dp, GlassCyan, RoundedCornerShape(16.dp))
                             .clip(RoundedCornerShape(16.dp))
-                            .testTag("preset_${preset.name.lowercase()}")
-                            .clickable { onApplyPreset(preset) }
+                            .testTag("save_current_preset_button")
+                            .clickable { showSavePresetDialog = true }
                     ) {
-                        Text(
-                            text = preset.labelFa,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = PearlWhite,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BookmarkAdd,
+                                contentDescription = "ذخیره طرح فعلی",
+                                tint = GlassCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "ذخیره طرح",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = GlassCyan
+                            )
+                        }
+                    }
+
+                    GlassPreset.entries.forEach { preset ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0x33FFFFFF),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(16.dp))
+                                .testTag("preset_${preset.name.lowercase()}")
+                                .clickable { onApplyPreset(preset) }
+                        ) {
+                            Text(
+                                text = preset.labelFa,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = PearlWhite,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (state.savedPresets.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        state.savedPresets.forEach { saved ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0x287DD3FC),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .border(1.dp, GlassCyan.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onApplySavedPreset(saved) }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(start = 12.dp, end = 4.dp)
+                                ) {
+                                    Text(
+                                        text = saved.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = PearlWhite,
+                                        modifier = Modifier.padding(vertical = 10.dp)
+                                    )
+                                    IconButton(
+                                        onClick = { onDeleteSavedPreset(saved.id) }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "حذف طرح ${saved.name}",
+                                            tint = PearlWhite.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -412,6 +588,63 @@ fun GlassStudioSection(
                 }
             }
         }
+
+        // بخش سوم: چیدمان و اندازه‌ی متن
+        item {
+            StudioPanel {
+                SectionHeader("چیدمان و متن")
+                Text(
+                    text = "سبک نمایش اطلاعات",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = PearlWhite
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val variants = listOf(0 to "پرجزئیات", 1 to "مینیمال")
+                    variants.forEach { (id, label) ->
+                        val selected = style.layoutVariant == id
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) GlassCyan else Color(0x22FFFFFF))
+                                .border(
+                                    1.dp,
+                                    if (selected) GlassCyan else Color(0x44FFFFFF),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .testTag("layout_variant_$id")
+                                .clickable { onUpdateStyle { it.copy(layoutVariant = id) } },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                ),
+                                color = if (selected) MidnightNavy else PearlWhite
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = Color(0x22FFFFFF))
+                SliderSettingRow(
+                    title = "اندازه‌ی متن ویجت‌ها",
+                    valueLabel = "${PersianUtils.toPersianDigits((style.textScale * 100f).roundToInt())}٪",
+                    value = style.textScale,
+                    valueRange = 0.8f..1.3f,
+                    onValueChange = { v -> onUpdateStyle { it.copy(textScale = v) } },
+                    onReset = { onUpdateStyle { it.copy(textScale = 1.0f) } },
+                    testTag = "slider_text_scale"
+                )
+            }
+        }
     }
 
     activeColorTarget?.let { target ->
@@ -448,11 +681,111 @@ fun GlassStudioSection(
             }
         )
     }
+    if (showSavePresetDialog) {
+        SavePresetDialog(
+            onDismiss = { showSavePresetDialog = false },
+            onSave = { name ->
+                onSavePreset(name)
+                showSavePresetDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun TargetChip(
+    label: String,
+    selected: Boolean,
+    hasDot: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) GlassCyan else Color(0x28FFFFFF),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .border(
+                1.dp,
+                if (selected) GlassCyan else GlassBorder,
+                RoundedCornerShape(18.dp)
+            )
+            .clip(RoundedCornerShape(18.dp))
+            .testTag(testTag)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (hasDot) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) MidnightNavy else GlassCyan)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (selected) MidnightNavy else PearlWhite
+            )
+        }
+    }
+}
+
+@Composable
+private fun SavePresetDialog(
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0F1D35),
+        titleContentColor = PearlWhite,
+        textContentColor = PearlWhite,
+        title = { Text("ذخیره‌ی طرح فعلی") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("نام طرح دلخواه") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = GlassCyan,
+                    unfocusedBorderColor = GlassBorder,
+                    focusedTextColor = PearlWhite,
+                    unfocusedTextColor = PearlWhite,
+                    focusedLabelColor = GlassCyan,
+                    unfocusedLabelColor = PearlWhite.copy(alpha = 0.7f),
+                    cursorColor = GlassCyan
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("preset_name_input")
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name) }) {
+                Text("ذخیره", color = GlassCyan, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("انصراف", color = PearlWhite.copy(alpha = 0.72f))
+            }
+        }
+    )
 }
 
 @Composable
 private fun LiveStudioPreviewCard(state: GlassAppUiState) {
-    val style = state.glassStyle
+    val style = state.activeStudioStyle
     val textColor = Color(style.textIconColor)
     val cardTextColor = Color(style.cardTextIconColor)
     val cardTint = Color(style.cardTintColor)
@@ -460,6 +793,7 @@ private fun LiveStudioPreviewCard(state: GlassAppUiState) {
     val accent = Color(style.accentColor)
     val corner = style.cornerRadiusDp.dp
     val shadow = if (style.showTextShadow) Shadow(Color(0x77000000), blurRadius = 6f) else Shadow.None
+    val scale = style.textScale
 
     val previewBmp = state.studioPreviewBitmap
     Box(
@@ -496,9 +830,10 @@ private fun LiveStudioPreviewCard(state: GlassAppUiState) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "پس‌زمینه شیشه",
+                    text = state.selectedStudioTarget?.titleFa ?: "پس‌زمینه شیشه",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
+                        fontSize = (16f * scale).sp,
                         shadow = shadow
                     ),
                     color = textColor
@@ -511,30 +846,35 @@ private fun LiveStudioPreviewCard(state: GlassAppUiState) {
             }
 
             // لایه‌ی کارت و دکمه‌ها
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(cardTint)
-                    .border(1.dp, cardStroke, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            if (style.layoutVariant == 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(cardTint)
+                        .border(1.dp, cardStroke, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "کارت‌ها و دکمه‌ها",
-                        style = MaterialTheme.typography.titleMedium.copy(shadow = shadow),
-                        color = cardTextColor
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = cardTextColor, modifier = Modifier.size(22.dp))
-                        Icon(Icons.Rounded.Work, contentDescription = null, tint = cardTextColor, modifier = Modifier.size(22.dp))
-                        Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "کارت‌ها و دکمه‌ها",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = (15f * scale).sp,
+                                shadow = shadow
+                            ),
+                            color = cardTextColor
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = cardTextColor, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.Work, contentDescription = null, tint = cardTextColor, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                        }
                     }
                 }
             }

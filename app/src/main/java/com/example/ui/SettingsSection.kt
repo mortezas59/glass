@@ -23,14 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.TouchApp
@@ -86,8 +89,10 @@ fun SettingsSection(
     onRequestGpsWeather: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
     onSetTapApp: (String, String?) -> Unit,
     onSetWidgetZone: (WidgetKind, Int) -> Unit,
+    onEditPosition: (WidgetKind) -> Unit,
     onRebuildAll: () -> Unit,
     contentPadding: PaddingValues
 ) {
@@ -369,19 +374,71 @@ fun SettingsSection(
             }
         }
 
-        // کارت ۶: جایگاه عمودی برش والپیپر
+        // کارت ۶: زنده نگه‌داشتن همیشه-فعال ویجت‌ها و باتری
+        item {
+            FrostedPanel(title = "زنده نگه داشتن ویجت‌ها", icon = Icons.Rounded.BatterySaver) {
+                Text(
+                    text = "ساعت، تاریخ شمسی نیمه‌شب، آب‌وهوا، آلارم، موزیک، باتری، رم و حافظه به‌صورت خودکار و منظم به‌روزرسانی می‌شوند.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PearlWhite.copy(alpha = 0.88f)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "برای جلوگیری از متوقف شدن ویجت‌ها در گوشی‌های سامسونگ، در صفحه‌ی بهینه‌سازی باتری، این برنامه را روی حالت بدون محدودیت بگذارید.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = GlassCyan.copy(alpha = 0.9f)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onOpenBatterySettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("battery_optimization_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BatterySaver,
+                        contentDescription = null,
+                        tint = GlassCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("تنظیم باتری بدون محدودیت", color = PearlWhite)
+                }
+            }
+        }
+
+        // کارت ۷: جایگاه عمودی برش والپیپر
         item {
             FrostedPanel(title = "جایگاه ویجت روی صفحه (برش دقیق)", icon = Icons.Rounded.Info) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     WidgetKind.entries.forEach { kind ->
                         val selected = state.widgetZones[kind] ?: kind.defaultZone
                         Column {
-                            Text(
-                                text = kind.titleFa,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = PearlWhite
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = kind.titleFa,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = PearlWhite
+                                )
+                                TextButton(
+                                    onClick = { onEditPosition(kind) },
+                                    modifier = Modifier.testTag("settings_crop_${kind.key}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenWith,
+                                        contentDescription = null,
+                                        tint = GlassCyan,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("تنظیم با دست", color = GlassCyan)
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -442,6 +499,43 @@ fun SettingsSection(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("بازسازی و به‌روزرسانی همه ویجت‌ها", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // کارت ۸: درباره برنامه
+        item {
+            FrostedPanel(
+                title = stringResource(R.string.about_title),
+                icon = Icons.Rounded.Code
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0x1EFFFFFF))
+                        .border(1.dp, GlassCyan.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                        .padding(vertical = 18.dp, horizontal = 16.dp)
+                        .testTag("about_credit_card"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = PearlWhite
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.about_role),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PearlWhite.copy(alpha = 0.78f)
+                    )
+                    Text(
+                        text = stringResource(R.string.about_author),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = GlassCyan
+                    )
+                }
             }
         }
     }

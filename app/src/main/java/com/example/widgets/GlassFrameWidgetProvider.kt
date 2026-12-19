@@ -16,7 +16,13 @@ import com.example.core.WidgetUpdateHelper
  */
 class GlassFrameWidgetProvider : AppWidgetProvider() {
 
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        WidgetUpdateHelper.scheduleLiveRefresh(context)
         ids.forEach { updateWidget(context, manager, it) }
     }
 
@@ -33,13 +39,15 @@ class GlassFrameWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val (wDp, hDp) = WidgetUpdateHelper.getWidgetDimensionsDp(manager, widgetId, 300, 140)
             val prefs = PrefsManager(context)
-            val style = prefs.getGlassStyle()
+            val style = prefs.getEffectiveWidgetStyle(PrefsManager.KEY_GLASS_FRAME)
+            val cropRect = prefs.getWidgetCropRect(PrefsManager.KEY_GLASS_FRAME, 2)
             val bg = LiquidGlassRenderer.renderWidgetBackground(
                 context = context,
                 widthDp = wDp,
                 heightDp = hDp,
                 zoneIndex = prefs.getWidgetZone(PrefsManager.KEY_GLASS_FRAME, 2),
-                styleOverride = style
+                styleOverride = style,
+                cropRect = cropRect
             )
 
             val views = RemoteViews(context.packageName, R.layout.widget_glass_frame).apply {
